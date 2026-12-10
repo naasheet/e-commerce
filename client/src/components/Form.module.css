@@ -1,0 +1,63 @@
+.card {
+  max-width: 24rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  background: #fff;
+  border: 1px solid #e3e3e8;
+  border-radius: 10px;
+}
+
+.card h1 {
+  margin-top: 0;
+  font-size: 1.5rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+
+.field input,
+.field textarea,
+.field select {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9c9d2;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.field [aria-invalid='true'] {
+  border-color: #b42318;
+}
+
+.fieldError {
+  color: #b42318;
+  font-size: 0.875rem;
+}
+
+.banner {
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 1rem;
+  background: #fdecea;
+  color: #8a1c13;
+  border-radius: 6px;
+}
+
+.submit {
+  width: 100%;
+  padding: 0.65rem;
+  border: 0;
+  border-radius: 6px;
+  background: #1f2a44;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.submit:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
