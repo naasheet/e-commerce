@@ -50,3 +50,22 @@
   align-items: center;
   gap: 1.25rem;
 }
+
+.cart {
+  position: relative;
+  display: flex;
+}
+
+.badge {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.6rem;
+  min-width: 1.1rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1c1c28;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-align: center;
+}

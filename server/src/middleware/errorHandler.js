@@ -19,8 +19,8 @@ function describe(error) {
 
 // Express identifies error handlers by their four parameters.
 export function errorHandler(error, req, res, next) {
-  const { status, code, message } = describe(error);
+  const { status, code, message, details } = describe(error);
   if (status >= 500) console.error(`[${req.id}]`, error);
   if (res.headersSent) return next(error);
-  res.status(status).json({ error: { code, message } });
+  res.status(status).json({ error: { code, message, ...(details && { details }) } });
 }

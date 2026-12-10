@@ -24,3 +24,4 @@ export async function getBySlug(slug) {
 }
 
 export const getLiveFlashSales = () => repo.liveFlashSales(pool, LIVE_SALES_LIMIT);
+export const getUpcomingFlashSales = () => repo.upcomingFlashSales(pool, LIVE_SALES_LIMIT);

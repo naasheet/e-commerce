@@ -1,6 +1,10 @@
-const customer = ['seller:apply', 'cart:manage:own', 'group_cart:manage:own', 'order:create', 'order:read:own'];
+// Everyone who can log in can shop.
+const shopping = ['cart:manage:own'];
+
+const customer = ['seller:apply', ...shopping, 'group_cart:manage:own', 'order:create', 'order:read:own'];
 
 const seller = [
+  ...shopping,
   'store:manage:own',
   'product:create',
   'product:update:own',
@@ -8,7 +12,7 @@ const seller = [
   'seller_order:read:own',
 ];
 
-const support = ['user:read:any', 'order:read:any', 'order:note:create', 'refund:request'];
+const support = [...shopping, 'user:read:any', 'order:read:any', 'order:note:create', 'refund:request'];
 
 const adminOnly = [
   'product:update:any',

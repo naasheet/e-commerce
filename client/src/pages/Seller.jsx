@@ -1,7 +1,9 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import LoadState from '../components/LoadState.jsx';
 import Pagination from '../components/Pagination.jsx';
+import orderStyles from '../features/orders/orders.module.css';
 import ProductTable from '../features/sellers/ProductTable.jsx';
+import SellerOrders from '../features/sellers/SellerOrders.jsx';
 import styles from '../features/sellers/dashboard.module.css';
 import { useApi } from '../hooks/useApi.js';
 import { formatPrice } from '../utils/money.js';
@@ -9,6 +11,8 @@ import { formatPrice } from '../utils/money.js';
 export default function Seller() {
   const [searchParams, setSearchParams] = useSearchParams();
   const summary = useApi('/seller/summary');
+  const earnings = useApi('/seller/earnings');
+  const tab = searchParams.get('tab') === 'orders' ? 'orders' : 'products';
   const products = useApi(`/seller/products?${searchParams}`);
 
   if (!summary.data) return <LoadState {...summary} />;
@@ -17,6 +21,7 @@ export default function Seller() {
 
   const refresh = () => {
     summary.reload();
+    earnings.reload();
     products.reload();
   };
   const filterBy = (status) => setSearchParams(status ? { status } : {});
@@ -26,6 +31,13 @@ export default function Seller() {
     ['Low stock (5 or fewer)', lowStockCount],
     ['Units sold', unitsSold],
     ['Revenue, last 30 days', formatPrice(revenue30dPaise)],
+    ...(earnings.data
+      ? [
+          ['Gross sales', formatPrice(earnings.data.grossPaise)],
+          ['Commission', formatPrice(earnings.data.commissionPaise)],
+          ['Your payout', formatPrice(earnings.data.payoutPaise)],
+        ]
+      : []),
   ];
 
   return (
@@ -48,33 +60,51 @@ export default function Seller() {
         ))}
       </div>
 
-      <div className={styles.toolbar}>
-        <label>
-          Show{' '}
-          <select value={searchParams.get('status') ?? ''} onChange={(e) => filterBy(e.target.value)}>
-            <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="draft">Draft</option>
-            <option value="archived">Archived</option>
-          </select>
-        </label>
-        {!suspended && <Link to="/seller/products/new">+ Add product</Link>}
+      <div className={orderStyles.tabs}>
+        {['products', 'orders'].map((name) => (
+          <button key={name} type="button" aria-pressed={tab === name} onClick={() => setSearchParams({ tab: name })}>
+            {name === 'products' ? 'Products' : 'Orders'}
+          </button>
+        ))}
       </div>
 
-      {/* Keep showing the table while it reloads, so inline edits do not flicker. */}
-      {!products.data && <LoadState {...products} />}
-      {products.data && (
+      {tab === 'orders' ? (
+        <SellerOrders
+          page={searchParams.get('page') ?? 1}
+          onPage={(page) => setSearchParams({ tab, page })}
+          onChanged={refresh}
+        />
+      ) : (
         <>
-          {products.data.items.length ? (
-            <ProductTable products={products.data.items} readOnly={suspended} onChanged={refresh} />
-          ) : (
-            <p>No products here yet.</p>
-          )}
-          <Pagination
-            page={products.data.page}
-            totalPages={products.data.totalPages}
-            onChange={(page) => setSearchParams({ ...Object.fromEntries(searchParams), page })}
-          />
+        <div className={styles.toolbar}>
+          <label>
+            Show{' '}
+            <select value={searchParams.get('status') ?? ''} onChange={(e) => filterBy(e.target.value)}>
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="draft">Draft</option>
+              <option value="archived">Archived</option>
+            </select>
+          </label>
+          {!suspended && <Link to="/seller/products/new">+ Add product</Link>}
+        </div>
+
+        {/* Keep showing the table while it reloads, so inline edits do not flicker. */}
+        {!products.data && <LoadState {...products} />}
+        {products.data && (
+          <>
+            {products.data.items.length ? (
+              <ProductTable products={products.data.items} readOnly={suspended} onChanged={refresh} />
+            ) : (
+              <p>No products here yet.</p>
+            )}
+            <Pagination
+              page={products.data.page}
+              totalPages={products.data.totalPages}
+              onChange={(page) => setSearchParams({ ...Object.fromEntries(searchParams), page })}
+            />
+          </>
+        )}
         </>
       )}
     </section>

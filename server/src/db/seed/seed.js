@@ -203,7 +203,7 @@ async function main() {
     await client.query(`
       TRUNCATE users, refresh_tokens, sellers, categories, products, flash_sales, carts, cart_items,
         stock_reservations, orders, order_items, seller_orders, order_events, payments,
-        webhook_events, group_carts, group_cart_members, group_cart_items`);
+        webhook_events, group_carts, group_cart_members, group_cart_items, refund_requests`);
 
     const users = await seedUsers(client);
     const sellers = await seedSellers(client, users);

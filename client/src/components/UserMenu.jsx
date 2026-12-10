@@ -32,6 +32,7 @@ export default function UserMenu() {
     <details key={key} className={styles.menu}>
       <summary>{user.name}</summary>
       <div className={styles.panel}>
+        <Link to="/orders">My Orders</Link>
         {(ROLE_LINKS[user.role] ?? []).map((link) => (
           <Link key={link.to} to={link.to}>
             {link.label}

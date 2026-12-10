@@ -6,9 +6,14 @@ import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
 import { createAuthRoutes } from './modules/auth/routes.js';
+import { cartRoutes } from './modules/cart/routes.js';
 import { categoryRoutes } from './modules/categories/routes.js';
-import { flashSaleRoutes } from './modules/flash-sales/routes.js';
+import { checkoutRoutes } from './modules/checkout/routes.js';
+import { adminFlashSaleRoutes, flashSaleRoutes } from './modules/flash-sales/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { orderRoutes } from './modules/orders/routes.js';
+import { paymentRoutes, webhookRoute } from './modules/payments/routes.js';
+import { adminRefundRoutes, refundRoutes } from './modules/refunds/routes.js';
 import { catalogRoutes } from './modules/products/routes.js';
 import { sellerDashboardRoutes } from './modules/sellers/dashboardRoutes.js';
 import { adminSellerRoutes, sellerApplicationRoutes, storeRoutes } from './modules/sellers/routes.js';
@@ -23,7 +28,8 @@ export function createApp({ authRateLimit } = {}) {
   app.use(helmet());
   app.use(cors({ origin: env.CLIENT_URL, credentials: true, exposedHeaders: ['x-request-id'] }));
   app.use(cookieParser());
-  // The Razorpay webhook needs the raw body, so it must be mounted above this parser.
+  // The Razorpay webhook needs the raw body, so it is mounted above the JSON parser.
+  app.post('/api/payments/webhook', webhookRoute);
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/health', healthRoutes);
@@ -36,6 +42,13 @@ export function createApp({ authRateLimit } = {}) {
   app.use('/api/categories', categoryRoutes);
   app.use('/api/stores', storeRoutes);
   app.use('/api/flash-sales', flashSaleRoutes);
+  app.use('/api/admin/flash-sales', adminFlashSaleRoutes);
+  app.use('/api/cart', cartRoutes);
+  app.use('/api/checkout', checkoutRoutes);
+  app.use('/api/orders', orderRoutes);
+  app.use('/api/payments', paymentRoutes);
+  app.use('/api/refunds', refundRoutes);
+  app.use('/api/admin/refunds', adminRefundRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

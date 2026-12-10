@@ -4,9 +4,13 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Admin from './pages/Admin.jsx';
 import BecomeSeller from './pages/BecomeSeller.jsx';
 import Cart from './pages/Cart.jsx';
+import Checkout from './pages/Checkout.jsx';
 import Home from './pages/Home.jsx';
 import Login from './pages/Login.jsx';
 import NotFound from './pages/NotFound.jsx';
+import OrderDetail from './pages/OrderDetail.jsx';
+import OrderSuccess from './pages/OrderSuccess.jsx';
+import Orders from './pages/Orders.jsx';
 import Product from './pages/Product.jsx';
 import Products from './pages/Products.jsx';
 import Register from './pages/Register.jsx';
@@ -24,6 +28,10 @@ export default function App() {
         <Route path="stores/:slug" element={<Store />} />
         <Route element={<ProtectedRoute />}>
           <Route path="sell" element={<BecomeSeller />} />
+          <Route path="checkout" element={<Checkout />} />
+          <Route path="orders" element={<Orders />} />
+          <Route path="orders/:id" element={<OrderDetail />} />
+          <Route path="orders/:id/success" element={<OrderSuccess />} />
         </Route>
         <Route path="cart" element={<Cart />} />
         <Route path="login" element={<Login />} />

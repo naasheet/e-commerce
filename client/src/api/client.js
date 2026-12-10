@@ -3,11 +3,12 @@ const BASE_URL = '/api';
 const NO_REFRESH = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
 
 export class ApiError extends Error {
-  constructor({ status, code, message, requestId }) {
+  constructor({ status, code, message, details, requestId }) {
     super(message);
     this.name = 'ApiError';
     this.status = status; // 0 when the server could not be reached
     this.code = code;
+    this.details = details;
     this.requestId = requestId;
   }
 }
@@ -38,6 +39,7 @@ async function request(path, { body, headers, ...options } = {}) {
       status: response.status,
       code: data?.error?.code ?? 'BAD_RESPONSE',
       message: data?.error?.message ?? 'Unexpected response from the server',
+      details: data?.error?.details,
       requestId: response.headers.get('x-request-id'),
     });
   }

@@ -7,7 +7,8 @@ const VISIBLE = `
   FROM products p
   JOIN sellers s ON s.id = p.seller_id AND s.status = 'approved'
   LEFT JOIN LATERAL (
-    SELECT f.id, f.sale_price_paise, f.sale_qty - f.sold_qty AS remaining, f.per_user_limit, f.ends_at
+    SELECT f.id, f.sale_price_paise, f.sale_qty - f.sold_qty - f.reserved_qty AS remaining, f.per_user_limit,
+           f.ends_at
       FROM flash_sales f
      WHERE f.product_id = p.id AND f.status = 'approved'
        AND f.starts_at <= now() AND f.ends_at > now() AND f.sold_qty < f.sale_qty
@@ -25,7 +26,8 @@ const CARD = `
   s.store_name AS "storeName", s.slug AS "storeSlug",
   CASE WHEN fs.id IS NOT NULL THEN json_build_object(
     'id', fs.id, 'salePricePaise', fs.sale_price_paise, 'remaining', fs.remaining,
-    'perUserLimit', fs.per_user_limit, 'endsAt', fs.ends_at) END AS "flashSale"`;
+    'perUserLimit', fs.per_user_limit, 'endsAt', fs.ends_at,
+    'secondsRemaining', ceil(extract(epoch FROM fs.ends_at - now()))::int) END AS "flashSale"`;
 
 const ORDER_BY = {
   price_asc: `${EFFECTIVE_PRICE} ASC`,
@@ -106,6 +108,23 @@ export async function liveFlashSales(db, limit) {
       WHERE p.status = 'active' AND fs.id IS NOT NULL AND p.stock_on_hand > p.stock_reserved
       ORDER BY fs.ends_at, p.id
       LIMIT $1`,
+    [limit],
+  );
+  return rows;
+}
+
+/** Approved sales that have not started, soonest first. */
+export async function upcomingFlashSales(db, limit) {
+  const { rows } = await db.query(
+    `SELECT p.id, p.title, p.slug, p.images ->> 0 AS image,
+            p.price_paise AS "pricePaise", p.mrp_paise AS "mrpPaise", s.store_name AS "storeName",
+            s.slug AS "storeSlug", f.sale_price_paise AS "salePricePaise", f.starts_at AS "startsAt",
+            ceil(extract(epoch FROM f.starts_at - now()))::int AS "secondsUntilStart"
+       FROM flash_sales f
+       JOIN products p ON p.id = f.product_id AND p.status = 'active'
+       JOIN sellers s ON s.id = p.seller_id AND s.status = 'approved'
+      WHERE f.status = 'approved' AND f.starts_at > now()
+      ORDER BY f.starts_at, f.id LIMIT $1`,
     [limit],
   );
   return rows;

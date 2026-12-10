@@ -1,0 +1,52 @@
+.card {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #e3e3e8;
+  border-radius: 10px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.card ul {
+  padding-left: 1.2rem;
+}
+
+.status {
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: #eef0f6;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.muted {
+  color: #6b6b7b;
+  font-size: 0.875rem;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tabs button {
+  padding: 0.5rem 1rem;
+  border: 1px solid #e3e3e8;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button[aria-pressed='true'] {
+  background: #1f2a44;
+  color: #fff;
+}

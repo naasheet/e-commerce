@@ -57,7 +57,7 @@ UPDATE products SET stock_reserved = stock_on_hand + 1;
 
 ### Verified on
 
-Node 20.20.2 and PostgreSQL 15. PostgreSQL 16 is not installed yet (the installer download returned HTTP 403), so it is untested.
+Node 20.20.2. Chunks 1 to 4 were re-verified together on PostgreSQL 16.16.
 
 ### Open items
 
@@ -115,7 +115,7 @@ None yet.
 
 - Changing a user's role to `seller` does not create a store; that belongs with seller onboarding.
 - Expired rows in `refresh_tokens` are not cleaned up.
-- Verified on Node 20.20.2 and PostgreSQL 15, not yet on PostgreSQL 16.
+- Verified on Node 20.20.2 and PostgreSQL 16.16.
 
 ## Chunk 3: multi-vendor catalog and seller dashboard
 
@@ -179,4 +179,128 @@ await fetch(`/api/admin/sellers/${items[0].id}/approve`, { method: 'POST' });
 ### Not covered yet
 
 - Image upload (URLs only), admin screens, cart and checkout.
-- Verified on Node 20.20.2 and PostgreSQL 15, not yet on PostgreSQL 16.
+- Verified on Node 20.20.2 and PostgreSQL 16.16.
+
+## Chunk 4: cart, stock reservation and flash sales
+
+### Built
+
+- Cart API with server-side pricing, savings and per-line warnings; guest cart in local storage, merged at login.
+- Reservation service (`modules/inventory/service.js`): `reserve`, `release`, `convert`, `extend`. It is the only code that changes reserved stock.
+- Checkout start / extend once / cancel.
+- Expiry worker every 30 seconds, one instance at a time, batches of 200.
+- Flash sales: seller request, admin approve or reject (audited), per-user limit, live and upcoming lists.
+- Client: cart page, checkout page with countdown, flash countdown on cards and product page, cart badge.
+
+### Endpoints
+
+| Method | Path | Access |
+|---|---|---|
+| GET | `/api/cart` | logged in |
+| POST | `/api/cart/items` | logged in |
+| PATCH, DELETE | `/api/cart/items/:productId` | logged in |
+| POST | `/api/cart/merge` | logged in |
+| POST | `/api/cart/preview` | public (guest pricing) |
+| POST | `/api/checkout/start`, `/extend`, `/cancel` | logged in |
+| GET, POST | `/api/seller/flash-sales` | seller |
+| GET | `/api/admin/flash-sales?status=` | admin |
+| POST | `/api/admin/flash-sales/:id/approve`, `/reject` | admin |
+| GET | `/api/flash-sales/live`, `/upcoming` | public |
+
+A shortage returns 409 `INSUFFICIENT_STOCK` with `error.details.items` (`productId`, `requested`, `available`, `reason`).
+
+### Socket events
+
+None yet.
+
+### Migrations
+
+- `005_reservations.sql`: `flash_sales.reserved_qty` and `created_at`, with `CHECK (sold_qty + reserved_qty <= sale_qty)`; `stock_reservations.extended`.
+
+### Audit actions
+
+`flash_sale.request`, `flash_sale.approve`, `flash_sale.reject`.
+
+### Configuration
+
+- `RESERVATION_TTL_SECONDS` (default 600).
+
+### Behaviour to know
+
+- A flash sale's free units are `sale_qty - sold_qty - reserved_qty`.
+- While a sale runs, the product is sold only through it: the per-user limit also caps the cart quantity.
+- Changing the quantity of a held flash item keeps its original deadline. Calling checkout start again does not restart the clock.
+- Cancelling checkout releases checkout holds. Flash holds belong to the cart and run out on their own timer.
+- Lock order everywhere: reservations, then products by id, then flash sales by id.
+- Sellers and support staff can shop too (`cart:manage:own`).
+
+### How to test
+
+- `npm test` includes 50-way races for normal stock, flash sales, the per-user limit and checkout.
+- In the browser: add the live flash item to the cart to see its timer, then check out. Set `RESERVATION_TTL_SECONDS=30` to watch a hold expire.
+
+### Not covered yet
+
+- Payment (`convert` is ready for it), and screens for sellers to request or admins to approve flash sales (API only).
+- Verified on Node 20.20.2 and PostgreSQL 16.16.
+
+## Chunk 5: Razorpay payments, orders and seller commissions
+
+### Built
+
+- Orders from checkout holds, split per seller with commission rounded down; idempotent on `Idempotency-Key`.
+- Razorpay order creation, signature verification, webhook, 5-minute reconciliation job. All end in `finalizePayment` (`modules/payments/finalize.js`), safe to run repeatedly.
+- Refunds: support requests, admin approves or rejects.
+- Seller fulfilment (processing, shipped with tracking, delivered) and earnings.
+- Client: address and payment on the checkout page, success page, My Orders, order detail with per-seller packages, seller Orders tab.
+
+### Endpoints
+
+| Method | Path | Access |
+|---|---|---|
+| POST | `/api/orders` | logged in, header `Idempotency-Key`, body `{ shippingAddress }` |
+| GET | `/api/orders`, `/api/orders/:id` | own orders; support and admin can read any one |
+| POST | `/api/payments/verify` | the payer |
+| POST | `/api/payments/webhook` | Razorpay signature |
+| POST | `/api/refunds/requests` | support, admin; `{ orderId, amount_paise, reason }` |
+| GET | `/api/admin/refunds?status=` | admin |
+| POST | `/api/admin/refunds/:id/approve`, `/reject` | admin |
+| GET | `/api/seller/orders`, `/api/seller/earnings` | seller |
+| PATCH | `/api/seller/orders/:id` | seller, own package; `{ status, trackingNumber }` |
+
+### Socket events
+
+None yet.
+
+### Migrations
+
+- `006_payments.sql`: `orders.idempotency_key`, `seller_orders.tracking_number`, `payments.refunded_paise`, new table `refund_requests`.
+
+### Audit actions
+
+`order.paid`, `order.paid_without_stock`, `payment.signature_invalid`, `payment.webhook_signature_invalid`,
+`seller_order.status_change`, `refund.request`, `refund.approve`, `refund.reject`, `refund.processed`, `refund.failed`.
+
+### Behaviour to know
+
+- Placing an order keeps its items for 20 minutes. Unpaid orders are settled by reconciliation after 15.
+- A user has one unpaid order at a time; a different one replaces it.
+- A failed payment cancels the order. If a later attempt succeeds it is honoured.
+- Money that arrives after the stock has gone cancels the order and raises a refund request. Nothing is refunded without an admin.
+- Only a full refund returns stock, and only for packages not yet shipped. Partial refunds do not change commission or payout.
+
+### Razorpay setup
+
+1. Put test mode keys in `server/.env`: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`.
+2. For webhooks, add `https://<public-host>/api/payments/webhook` in the Razorpay dashboard with events `payment.captured`, `payment.failed`, `refund.processed`, and set the same secret as `RAZORPAY_WEBHOOK_SECRET`. Razorpay cannot reach `localhost` without a tunnel; reconciliation covers that case.
+
+### How to test
+
+- `npm test` replaces Razorpay with a stand-in and covers the signature, webhook, reconciliation, commission, fulfilment and refund cases.
+- With test keys: pay with a [Razorpay test card or UPI id](https://razorpay.com/docs/payments/payments/test-card-details/).
+
+### Not covered yet
+
+- **Never run against real Razorpay** (no test keys yet): a card or UPI payment, and a refund appearing in the dashboard.
+- Support and admin screens (API only).
+

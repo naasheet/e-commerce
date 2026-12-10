@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import LoadState from '../components/LoadState.jsx';
+import AddToCart from '../features/cart/AddToCart.jsx';
+import FlashCountdown from '../features/products/FlashCountdown.jsx';
 import Price from '../features/products/Price.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import StockBadge from '../features/products/StockBadge.jsx';
@@ -45,8 +47,9 @@ export default function Product() {
           <Price product={product} />
           {product.flashSale && (
             <p>
-              <span className={styles.flash}>Flash sale</span> {product.flashSale.remaining} left at this price, limit{' '}
-              {product.flashSale.perUserLimit} per customer
+              <span className={styles.flash}>Flash sale</span> <FlashCountdown sale={product.flashSale} />
+              <br />
+              {product.flashSale.remaining} left at this price, limit {product.flashSale.perUserLimit} per customer
             </p>
           )}
           <p>
@@ -55,6 +58,8 @@ export default function Product() {
           <p>
             Sold by <Link to={`/stores/${product.storeSlug}`}>{product.storeName}</Link>
           </p>
+          {/* Adding to the cart changes what is available, so the page reloads its data. */}
+          <AddToCart key={product.id} product={product} onAdded={result.reload} />
           <p className={styles.description}>{product.description}</p>
         </div>
       </div>
