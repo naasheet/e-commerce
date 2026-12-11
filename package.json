@@ -14,7 +14,9 @@
     "build": "npm run build -w client",
     "migrate": "npm run migrate -w server",
     "seed": "npm run seed -w server",
-    "test": "npm run test -w server"
+    "test": "npm run test -w server",
+    "stack:up": "docker compose --profile dev up -d --wait",
+    "stack:down": "docker compose --profile dev down"
   },
   "overrides": {
     "engine.io-client": {
