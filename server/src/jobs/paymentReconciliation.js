@@ -24,7 +24,7 @@ export function reconcilePayments({ olderThanSeconds = OLDER_THAN_SECONDS } = {}
   return withJobLock('job:payment-reconciliation', async () => {
     const { rows } = await pool.query(
       `SELECT id FROM orders
-        WHERE status = 'pending_payment' AND group_cart_id IS NULL AND created_at <= now() - make_interval(secs => $1)
+        WHERE status = 'pending_payment' AND created_at <= now() - make_interval(secs => $1)
         ORDER BY created_at LIMIT $2`,
       [olderThanSeconds, BATCH_SIZE],
     );

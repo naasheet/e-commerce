@@ -1,7 +1,6 @@
 import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../utils/AppError.js';
 import { logAudit } from '../audit/service.js';
-import { announce } from '../group-carts/events.js';
 import * as inventory from '../inventory/service.js';
 import * as orderRepo from '../orders/repo.js';
 import { gateway } from '../payments/gateway.js';
@@ -20,7 +19,7 @@ export function request({ actor, orderId, amountPaise, reason, req }) {
     const captured = (await paymentRepo.listByOrder(client, orderId)).filter((p) => p.status === 'captured');
     if (!captured.length) throw new AppError(409, 'NOT_REFUNDABLE', 'This order has no payment to refund');
 
-    // A refund comes out of one payment; a group order has several.
+    // A refund comes out of one payment; orders from the old group carts have several.
     let payment;
     let most = 0;
     for (const candidate of captured) {
@@ -67,13 +66,7 @@ async function complete(client, refundId, razorpayRefundId, actor, req) {
     .filter((p) => ['captured', 'refunded'].includes(p.status))
     .every((p) => p.refundedPaise >= p.amountPaise);
 
-  if (order.groupCartId) {
-    const payer = payments.find((p) => p.id === refund.paymentId).payerUserId;
-    await announce(client, order.groupCartId, 'group:payment_update', { userId: payer, status: 'refunded' }, [payer]);
-  }
-
-  // A cancelled group order stays cancelled; it never took any stock.
-  if (full && !(order.groupCartId && order.status === 'cancelled')) {
+  if (full) {
     // A cancelled order never took stock, so there is none to return.
     if (order.status !== 'cancelled') {
       const unshipped = (await orderRepo.listPackages(client, order.id))
@@ -88,7 +81,7 @@ async function complete(client, refundId, razorpayRefundId, actor, req) {
   }
   await orderRepo.insertEvent(client, {
     orderId: order.id,
-    status: full && !order.groupCartId ? 'refunded' : order.status,
+    status: full ? 'refunded' : order.status,
     actorId: actor?.id,
     note: `Refunded ₹${(refund.amountPaise / 100).toFixed(2)}`,
   });
@@ -107,17 +100,12 @@ export async function approve({ actor, refundId, req }) {
     if (!['requested', 'failed'].includes(before.status)) {
       throw new AppError(409, 'INVALID_REFUND_STATUS', `This refund is ${before.status}`);
     }
-    const payment = await paymentRepo.findByOrder(client, before.orderId);
+    const payment = await paymentRepo.findBy(client, 'id', before.paymentId);
     const updated = await repo.setStatus(client, refundId, 'processing', { decidedBy: actor.id });
     await audit(client, { actor, action: 'refund.approve', refund: updated, before, req });
     return { refund: updated, paymentRef: payment.razorpayPaymentId };
   });
 
-  return send(refund, paymentRef, actor, req);
-}
-
-/** Sends a refund already marked processing, without ever sending the same one twice. */
-async function send(refund, paymentRef, actor, req) {
   let result;
   try {
     const earlier = await gateway.listRefunds(paymentRef);
@@ -132,17 +120,6 @@ async function send(refund, paymentRef, actor, req) {
     throw error;
   }
   return withTransaction((client) => complete(client, refund.id, result.id, actor, req));
-}
-
-/** Refunds the system owes for cancelled group orders; failed ones are tried again. */
-export async function sendQueuedRefunds() {
-  for (const { id, paymentRef } of await repo.listAutomatic(pool)) {
-    try {
-      await send(await repo.findById(pool, id), paymentRef, null);
-    } catch (error) {
-      console.error(`Could not send refund ${id}:`, error.message);
-    }
-  }
 }
 
 /** A refund.processed webhook: finishes our request, or records one made in the dashboard. */

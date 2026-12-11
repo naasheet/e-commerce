@@ -11,7 +11,7 @@ export async function findByOrder(db, orderId) {
 }
 
 export async function findBy(db, column, value) {
-  if (!['razorpay_order_id', 'razorpay_payment_id'].includes(column)) throw new TypeError('unknown column');
+  if (!['id', 'razorpay_order_id', 'razorpay_payment_id'].includes(column)) throw new TypeError('unknown column');
   const { rows } = await db.query(`SELECT ${COLUMNS} FROM payments WHERE ${column} = $1`, [value]);
   return rows[0];
 }
@@ -58,5 +58,3 @@ export async function listByOrder(db, orderId) {
   const { rows } = await db.query(`SELECT ${COLUMNS} FROM payments WHERE order_id = $1 ORDER BY created_at, id`, [orderId]);
   return rows;
 }
-
-export const setFailed = (db, id) => db.query(`UPDATE payments SET status = 'failed' WHERE id = $1`, [id]);

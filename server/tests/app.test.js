@@ -53,4 +53,10 @@ describe('HTTP skeleton', () => {
       assert.equal((await response.json()).error.code, code);
     }
   });
+
+  it('no longer serves group carts', async () => {
+    const response = await fetch(`${base}/api/group-carts`);
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error.code, 'NOT_FOUND');
+  });
 });

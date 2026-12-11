@@ -54,16 +54,3 @@ export async function list(db, status) {
   );
   return rows;
 }
-
-/** Refunds of cancelled group orders that have not gone through yet. Nobody requested these. */
-export async function listAutomatic(db) {
-  const { rows } = await db.query(
-    `SELECT r.id, p.razorpay_payment_id AS "paymentRef"
-       FROM refund_requests r
-       JOIN payments p ON p.id = r.payment_id
-       JOIN orders o ON o.id = r.order_id AND o.group_cart_id IS NOT NULL AND o.status = 'cancelled'
-      WHERE r.requested_by IS NULL AND r.status IN ('processing', 'failed')
-      ORDER BY r.created_at LIMIT 100`,
-  );
-  return rows;
-}

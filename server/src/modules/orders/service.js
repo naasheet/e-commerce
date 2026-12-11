@@ -142,7 +142,7 @@ export async function get(user, orderId) {
   const captured = payment.filter((p) => ['captured', 'refunded'].includes(p.status));
   return {
     ...order,
-    // A group order has one payment per person.
+    // Orders from the old group carts have one payment per person.
     payment: payment.length
       ? {
           status: (captured[0] ?? payment.at(-1)).status,

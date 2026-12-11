@@ -76,7 +76,7 @@ async function findShortages(client, items, products, { userId, flashSaleId }) {
  * takes one item. expiresAt keeps an existing deadline instead of starting a new one.
  * Throws INSUFFICIENT_STOCK with details.items listing what is short.
  */
-export function reserve(items, { userId, source, flashSaleId, groupCartId, expiresAt, extended }, client) {
+export function reserve(items, { userId, source, flashSaleId, expiresAt, extended }, client) {
   const merged = [...totals(items, 'productId')].map(([productId, qty]) => ({ productId, qty }));
   if (merged.some((item) => !Number.isInteger(item.qty) || item.qty < 1)) {
     throw new TypeError('reserve needs positive whole quantities');
@@ -98,7 +98,6 @@ export function reserve(items, { userId, source, flashSaleId, groupCartId, expir
           userId,
           source,
           flashSaleId,
-          groupCartId,
           expiresAt,
           extended,
           ttlSeconds: env.RESERVATION_TTL_SECONDS,

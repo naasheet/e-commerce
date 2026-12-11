@@ -2,7 +2,6 @@
 // through here, so each is safe to run any number of times.
 import { withTransaction } from '../../db/pool.js';
 import { logAudit } from '../audit/service.js';
-import { captureShare } from '../group-carts/payments.js';
 import * as inventory from '../inventory/service.js';
 import * as orderRepo from '../orders/repo.js';
 import * as refundRepo from '../refunds/repo.js';
@@ -26,17 +25,18 @@ async function lockOrder(db, orderId) {
  */
 export function finalizePayment(orderId, { razorpayPaymentId, razorpayOrderId, client, req } = {}) {
   return inTransaction(client, async (db) => {
-    const found = await orderRepo.findById(db, orderId);
-    // Group orders are paid in shares and have their own rules.
-    if (found?.groupCartId) return captureShare(db, found, { razorpayOrderId, razorpayPaymentId, req });
     const order = await lockOrder(db, orderId);
     if (!order) return null;
-    const payment = await repo.findByOrder(db, orderId);
+    const payment = razorpayOrderId
+      ? await repo.findBy(db, 'razorpay_order_id', razorpayOrderId)
+      : await repo.findByOrder(db, orderId);
     // A cancelled order with a captured payment has already been dealt with.
-    if (!payment || SETTLED.includes(order.status) || payment.status === 'captured') return order;
+    if (payment?.orderId !== orderId || SETTLED.includes(order.status) || payment.status === 'captured') return order;
 
     const items = await orderRepo.listItems(db, orderId);
-    const sold = await inventory.sellForOrder(orderId, items, db);
+    // Orders from the old group carts were paid in shares: one share never pays for the whole order.
+    const sold = payment.amountPaise >= order.totalPaise && (await inventory.sellForOrder(orderId, items, db));
+    if (!sold) await inventory.releaseForOrder(orderId, db);
     await repo.markCaptured(db, payment.id, razorpayPaymentId);
 
     const status = sold ? 'paid' : 'cancelled';
@@ -71,7 +71,7 @@ export function finalizePayment(orderId, { razorpayPaymentId, razorpayOrderId, c
 export function cancelUnpaidOrder(orderId, { note, client, releaseStock = true } = {}) {
   return inTransaction(client, async (db) => {
     const order = await lockOrder(db, orderId);
-    if (!order || order.status !== 'pending_payment' || order.groupCartId) return order;
+    if (!order || order.status !== 'pending_payment') return order;
     if (releaseStock) await inventory.releaseForOrder(orderId, db);
     await repo.markFailed(db, orderId);
     await orderRepo.setStatus(db, orderId, 'cancelled');

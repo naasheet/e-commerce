@@ -3,8 +3,6 @@ import { env } from '../../config/env.js';
 import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../utils/AppError.js';
 import { logAudit } from '../audit/service.js';
-import { failShare } from '../group-carts/payments.js';
-import * as orderRepo from '../orders/repo.js';
 import { recordProviderRefund } from '../refunds/service.js';
 import { cancelUnpaidOrder, finalizePayment } from './finalize.js';
 import * as repo from './repo.js';
@@ -46,10 +44,7 @@ const handlers = {
 
   async 'payment.failed'({ payment }, client) {
     const ours = await repo.findBy(client, 'razorpay_order_id', payment.entity.order_id);
-    if (!ours) return;
-    const order = await orderRepo.findById(client, ours.orderId);
-    if (order.groupCartId) await failShare(client, order, ours.razorpayOrderId);
-    else await cancelUnpaidOrder(ours.orderId, { client, note: 'Payment failed' });
+    if (ours) await cancelUnpaidOrder(ours.orderId, { client, note: 'Payment failed' });
   },
 
   async 'refund.processed'({ refund }, client, req) {

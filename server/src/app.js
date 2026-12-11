@@ -10,7 +10,6 @@ import { cartRoutes } from './modules/cart/routes.js';
 import { categoryRoutes } from './modules/categories/routes.js';
 import { checkoutRoutes } from './modules/checkout/routes.js';
 import { adminFlashSaleRoutes, flashSaleRoutes } from './modules/flash-sales/routes.js';
-import { groupCartRoutes } from './modules/group-carts/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { paymentRoutes, webhookRoute } from './modules/payments/routes.js';
@@ -47,7 +46,6 @@ export function createApp({ authRateLimit } = {}) {
   app.use('/api/cart', cartRoutes);
   app.use('/api/checkout', checkoutRoutes);
   app.use('/api/orders', orderRoutes);
-  app.use('/api/group-carts', groupCartRoutes);
   app.use('/api/payments', paymentRoutes);
   app.use('/api/refunds', refundRoutes);
   app.use('/api/admin/refunds', adminRefundRoutes);

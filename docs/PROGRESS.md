@@ -422,3 +422,31 @@ Payment confirmation uses the existing `/api/payments/verify` and webhook.
 1. Create an empty database, point `DATABASE_URL` at it, run `npm run migrate` and `npm run seed`: 001-007 apply, seed prints the test accounts.
 2. `npm test` with `TEST_DATABASE_URL` set to another empty database: 78 pass, 0 fail.
 3. Check `CLAUDE.md`, `docs/DESIGN.md`, `docs/PERF.md`, `docs/BASELINE.md` exist and `docs/CONTEXT.md` does not.
+
+## 8.2 - Remove group cart and split payment (server + database)
+
+### Built
+
+- Migration `008_remove_group_cart.sql`, safe on a database with data, in one transaction:
+  - gives back stock (and flash sale stock) held by active `group_cart` reservations and marks them `released`;
+  - cancels group orders still `pending_payment` (order, seller orders, unpaid payments, order event, audit log) and queues each captured share as a `requested` refund for an admin;
+  - moves group refunds the old worker had left `processing` to `failed`, so an admin can resend them (sending looks for an existing Razorpay refund first);
+  - maps remaining `group_cart` reservations to `checkout`, recreates `reservation_source` as `('checkout', 'flash_sale')`, drops `orders.group_cart_id`, `stock_reservations.group_cart_id`, the three group tables and their enums.
+- Deleted: `modules/group-carts/`, `jobs/groupDeadline.js` (deadline + automatic refund worker), the `group:<id>` room, `group:watch` / `group:unwatch` and every `group:*` emit, `group_cart:manage:own`, `GROUP_PAYMENT_SECONDS`.
+- `orders/repo.js`, `payments/service.js` back to their chunk 6 form. Inventory `reserve` no longer takes `groupCartId`. Payment reconciliation no longer skips group orders.
+- Old group orders keep several payment rows, so the paths that read payments still handle that:
+  - `finalizePayment` settles the exact payment named by `razorpayOrderId` (verify and webhook pass it). A payment smaller than the order total never sells the order: stock is released, the order is cancelled and a refund is requested.
+  - Refund approval sends the refund against the request's own payment (it used the order's latest payment).
+
+### Endpoints, events, env, jobs
+
+- Removed: all of `/api/group-carts/*` (now 404), socket events `group:*`, env var `GROUP_PAYMENT_SECONDS`, the group deadline job.
+- No new endpoints, events, cache keys or jobs.
+
+### How to test by hand
+
+1. Fresh database: `npm run migrate` applies 001-008; `npm run seed` works.
+2. Copy of an existing database (`pg_dump` 16 into a new database), then `npm run migrate`: 008 applies. Check `\dT reservation_source` lists only `checkout, flash_sale`, and no `group_*` tables remain.
+3. `npm test`: 71 pass, including `no overselling under load`, the chunk 5 payment and refund suites and `no longer serves group carts`.
+4. `grep -riE "group_cart|groupCart|group-cart" server/src --exclude-dir=migrations` prints nothing. (Migrations 001, 007 and 008 still name the old tables; applied migrations are never edited.)
+5. The client still shows the group pages until 8.3; their API calls now return 404.

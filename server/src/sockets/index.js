@@ -3,13 +3,11 @@ import cookieParser from 'cookie-parser';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import { env } from '../config/env.js';
-import { pool } from '../db/pool.js';
 import { ACCESS_COOKIE } from '../modules/auth/cookies.js';
 import { authenticate } from '../modules/auth/service.js';
-import * as groupRepo from '../modules/group-carts/repo.js';
 import { setSocketServer } from './emitter.js';
 import { createPresence } from './presence.js';
-import { STAFF_ROOM, groupRoom, productRoom, userRoom } from './rooms.js';
+import { STAFF_ROOM, productRoom, userRoom } from './rooms.js';
 import { readStock } from './stockUpdates.js';
 import { tokenBucket } from './tokenBucket.js';
 
@@ -23,8 +21,6 @@ const schemas = {
   'product:unwatch': z.strictObject({ productIds: z.array(id).min(1).max(MAX_WATCHED) }),
   'product:view': z.strictObject({ productId: id }),
   'product:unview': z.strictObject({ productId: id }),
-  'group:watch': z.strictObject({ groupId: id }),
-  'group:unwatch': z.strictObject({ groupId: id }),
 };
 
 /** Gives each visitor without one an anonymous id cookie, on the handshake response. */
@@ -41,13 +37,6 @@ function identifyVisitors(io) {
     const secure = env.NODE_ENV === 'production' ? '; Secure' : '';
     headers['set-cookie'] = `${ANON_COOKIE}=${req.anonId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`;
   });
-}
-
-/** Tells a group which of its members have the page open. */
-async function sendPresence(io, groupId) {
-  const sockets = await io.in(groupRoom(groupId)).fetchSockets();
-  const online = [...new Set(sockets.map((s) => s.data.user.id))];
-  io.to(groupRoom(groupId)).emit('group:presence', { groupId, online });
 }
 
 async function identify(socket, next) {
@@ -96,23 +85,6 @@ const handlers = {
     return { ok: true };
   },
 
-  async 'group:watch'(socket, { groupId }, _presence, io) {
-    const { id: userId } = socket.data.user;
-    // Membership is checked on every join: the room carries the group's private activity.
-    if (!userId || !(await groupRepo.isMember(pool, groupId, userId))) return { ok: false, error: 'forbidden' };
-    socket.data.groups.add(groupId);
-    await socket.join(groupRoom(groupId));
-    await sendPresence(io, groupId);
-    return { ok: true };
-  },
-
-  async 'group:unwatch'(socket, { groupId }, _presence, io) {
-    socket.data.groups.delete(groupId);
-    await socket.leave(groupRoom(groupId));
-    await sendPresence(io, groupId);
-    return { ok: true };
-  },
-
   'product:unview'(socket, { productId }, presence) {
     if (socket.data.viewing !== productId) return { ok: true };
     socket.data.viewing = null;
@@ -122,10 +94,9 @@ const handlers = {
   },
 };
 
-function onConnection(socket, presence, io) {
+function onConnection(socket, presence) {
   const { user } = socket.data;
   socket.data.watching = new Set();
-  socket.data.groups = new Set();
   socket.data.viewing = null;
   socket.data.viewerKey = user.id ? `u:${user.id}` : `a:${user.anonId}`;
   if (user.id) socket.join(userRoom(user.id));
@@ -145,7 +116,7 @@ function onConnection(socket, presence, io) {
   for (const [event, handler] of Object.entries(handlers)) {
     socket.on(event, async (payload, ack) => {
       try {
-        const result = await handler(socket, schemas[event].parse(payload), presence, io);
+        const result = await handler(socket, schemas[event].parse(payload), presence);
         if (typeof ack === 'function') ack(result);
       } catch (error) {
         console.error(`Socket ${event} failed:`, error.message);
@@ -155,9 +126,6 @@ function onConnection(socket, presence, io) {
 
   socket.on('disconnect', () => {
     if (socket.data.viewing) presence.remove(socket.data.viewing, socket.data.viewerKey, socket.id);
-    for (const groupId of socket.data.groups) {
-      sendPresence(io, groupId).catch((error) => console.error('Group presence failed:', error.message));
-    }
   });
 }
 
@@ -172,7 +140,7 @@ export function createSocketServer(httpServer) {
   identifyVisitors(io);
   const presence = createPresence(io);
   io.use(identify);
-  io.on('connection', (socket) => onConnection(socket, presence, io));
+  io.on('connection', (socket) => onConnection(socket, presence));
   setSocketServer(io);
 
   return () => {

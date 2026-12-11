@@ -27,7 +27,6 @@ const schema = z
     SMTP_USER: required,
     SMTP_PASS: required,
     SMTP_FROM: required,
-    GROUP_PAYMENT_SECONDS: z.coerce.number().int().min(1).max(86400).default(1200),
     RESERVATION_TTL_SECONDS: z.coerce.number().int().min(1).max(3600).default(600),
   })
   .refine((env) => env.JWT_ACCESS_SECRET !== env.JWT_REFRESH_SECRET, {
