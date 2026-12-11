@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { pool, withTransaction } from '../../db/pool.js';
+import { disconnectUser } from '../../sockets/emitter.js';
 import { AppError } from '../../utils/AppError.js';
 import { logAudit } from '../audit/service.js';
 import * as repo from './repo.js';
@@ -85,6 +86,7 @@ export async function refresh(rawToken, req) {
       if (REPLAY_REASONS.includes(token.revoked_reason)) {
         await repo.revokeAllForUser(client, user.id, 'reuse_detected');
         await repo.markSessionReused(client, token.family_id);
+        disconnectUser(user.id);
         // The sender could be the thief or the owner, so no actor is recorded.
         await auditUser(client, req, 'auth.token_reuse', user, { actor: null });
       }
@@ -117,6 +119,7 @@ export async function logout(rawToken, req) {
     if (token.revoked_at) return;
 
     await repo.revokeToken(client, token.id, 'logout');
+    disconnectUser(user.id);
     await auditUser(client, req, 'auth.logout', user);
   });
 }

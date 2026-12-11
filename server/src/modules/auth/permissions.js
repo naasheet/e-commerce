@@ -1,7 +1,7 @@
 // Everyone who can log in can shop.
-const shopping = ['cart:manage:own'];
+const shopping = ['cart:manage:own', 'group_cart:manage:own'];
 
-const customer = ['seller:apply', ...shopping, 'group_cart:manage:own', 'order:create', 'order:read:own'];
+const customer = ['seller:apply', ...shopping, 'order:create', 'order:read:own'];
 
 const seller = [
   ...shopping,

@@ -15,7 +15,7 @@ export default function Cart() {
       <section>
         <h1>Your cart</h1>
         <p>
-          Your cart is empty. <Link to="/products">Browse products</Link>
+          Your cart is empty. <Link to="/products">Browse products</Link> or <Link to="/groups">shop together</Link>.
         </p>
       </section>
     );
@@ -26,6 +26,9 @@ export default function Cart() {
   return (
     <section>
       <h1>Your cart</h1>
+      <p>
+        <Link to="/groups">Shop together</Link>: build a cart with friends and split the bill.
+      </p>
       {skipped.length > 0 && <p className={styles.warn}>Some items from before you logged in could not be added.</p>}
       <div className={styles.layout}>
         <ul className={styles.lines}>

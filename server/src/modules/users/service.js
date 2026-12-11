@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/pool.js';
+import { disconnectUser } from '../../sockets/emitter.js';
 import { AppError } from '../../utils/AppError.js';
 import { logAudit } from '../audit/service.js';
 import { toPublicUser } from '../auth/service.js';
@@ -22,6 +23,7 @@ export async function changeRole({ actor, userId, role, req }) {
     if (target.role === role) return toPublicUser(target);
 
     await repo.updateRole(client, userId, role);
+    disconnectUser(userId);
     await logAudit(client, {
       actor,
       action: 'user.role_change',

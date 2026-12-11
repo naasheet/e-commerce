@@ -53,3 +53,10 @@ export async function lockWebhook(db, eventId) {
 
 export const markWebhookProcessed = (db, eventId) =>
   db.query('UPDATE webhook_events SET processed_at = now() WHERE event_id = $1', [eventId]);
+
+export async function listByOrder(db, orderId) {
+  const { rows } = await db.query(`SELECT ${COLUMNS} FROM payments WHERE order_id = $1 ORDER BY created_at, id`, [orderId]);
+  return rows;
+}
+
+export const setFailed = (db, id) => db.query(`UPDATE payments SET status = 'failed' WHERE id = $1`, [id]);

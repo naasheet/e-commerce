@@ -137,11 +137,18 @@ export async function get(user, orderId) {
     repo.listItems(pool, orderId),
     repo.listPackages(pool, orderId),
     repo.listEvents(pool, orderId),
-    paymentRepo.findByOrder(pool, orderId),
+    paymentRepo.listByOrder(pool, orderId),
   ]);
+  const captured = payment.filter((p) => ['captured', 'refunded'].includes(p.status));
   return {
     ...order,
-    payment: payment && { status: payment.status, refundedPaise: payment.refundedPaise },
+    // A group order has one payment per person.
+    payment: payment.length
+      ? {
+          status: (captured[0] ?? payment.at(-1)).status,
+          refundedPaise: captured.reduce((sum, p) => sum + p.refundedPaise, 0),
+        }
+      : null,
     packages: packages.map((p) => ({ ...p, items: items.filter((i) => i.sellerId === p.sellerId) })),
     events,
   };

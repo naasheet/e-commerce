@@ -2,6 +2,7 @@
 // through here, so each is safe to run any number of times.
 import { withTransaction } from '../../db/pool.js';
 import { logAudit } from '../audit/service.js';
+import { captureShare } from '../group-carts/payments.js';
 import * as inventory from '../inventory/service.js';
 import * as orderRepo from '../orders/repo.js';
 import * as refundRepo from '../refunds/repo.js';
@@ -23,8 +24,11 @@ async function lockOrder(db, orderId) {
  * Marks a captured payment's order as paid. Also accepts a cancelled order, because money can
  * arrive late: it is honoured if the stock is still there, and queued for refund if not.
  */
-export function finalizePayment(orderId, { razorpayPaymentId, client, req } = {}) {
+export function finalizePayment(orderId, { razorpayPaymentId, razorpayOrderId, client, req } = {}) {
   return inTransaction(client, async (db) => {
+    const found = await orderRepo.findById(db, orderId);
+    // Group orders are paid in shares and have their own rules.
+    if (found?.groupCartId) return captureShare(db, found, { razorpayOrderId, razorpayPaymentId, req });
     const order = await lockOrder(db, orderId);
     if (!order) return null;
     const payment = await repo.findByOrder(db, orderId);
@@ -67,7 +71,7 @@ export function finalizePayment(orderId, { razorpayPaymentId, client, req } = {}
 export function cancelUnpaidOrder(orderId, { note, client, releaseStock = true } = {}) {
   return inTransaction(client, async (db) => {
     const order = await lockOrder(db, orderId);
-    if (!order || order.status !== 'pending_payment') return order;
+    if (!order || order.status !== 'pending_payment' || order.groupCartId) return order;
     if (releaseStock) await inventory.releaseForOrder(orderId, db);
     await repo.markFailed(db, orderId);
     await orderRepo.setStatus(db, orderId, 'cancelled');

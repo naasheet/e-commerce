@@ -2,6 +2,7 @@
 // Every function takes an optional client so it can join the caller's transaction.
 import { env } from '../../config/env.js';
 import { withTransaction } from '../../db/pool.js';
+import { stockChanged } from '../../sockets/emitter.js';
 import { AppError } from '../../utils/AppError.js';
 import * as repo from './repo.js';
 
@@ -29,6 +30,7 @@ async function updateStock(client, rows, { product, sale }) {
   if (saleQty.size) await repo.lockFlashSales(client, [...saleQty.keys()]);
   for (const [id, qty] of productQty) await product(client, id, qty);
   for (const [id, qty] of saleQty) await sale(client, id, qty);
+  stockChanged(productQty.keys());
 }
 
 /** Gives the stock back for rows already locked by the caller. Used by release and expiry. */
@@ -103,6 +105,7 @@ export function reserve(items, { userId, source, flashSaleId, groupCartId, expir
         }),
       );
     }
+    stockChanged(merged.map((i) => i.productId));
     return created;
   });
 }
@@ -186,6 +189,7 @@ export function sellForOrder(orderId, lines, client) {
 
     if (holds.length) await convert(holds.map((h) => h.id), orderId, db);
     for (const line of unheld) await repo.sellDirect(db, line);
+    stockChanged(unheld.map((l) => l.productId));
     return true;
   });
 }
@@ -201,5 +205,6 @@ export function restock(lines, client) {
     const sums = totals(lines, 'productId');
     await repo.lockProducts(db, [...sums.keys()]);
     for (const [productId, qty] of sums) await repo.restock(db, productId, qty);
+    stockChanged(sums.keys());
   });
 }

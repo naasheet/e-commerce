@@ -1,5 +1,6 @@
 const COLUMNS = `o.id, o.user_id AS "userId", o.status, o.total_paise AS "totalPaise",
-  o.shipping_address AS "shippingAddress", o.created_at AS "createdAt"`;
+  o.shipping_address AS "shippingAddress", o.created_at AS "createdAt",
+  o.group_cart_id AS "groupCartId"`;
 
 export async function findById(db, id, { lock = false } = {}) {
   const { rows } = await db.query(`SELECT ${COLUMNS} FROM orders o WHERE o.id = $1 ${lock ? 'FOR UPDATE' : ''}`, [id]);
@@ -16,17 +17,17 @@ export async function findByKey(db, userId, key) {
 
 export async function listPending(db, userId) {
   const { rows } = await db.query(
-    `SELECT ${COLUMNS} FROM orders o WHERE o.user_id = $1 AND o.status = 'pending_payment' ORDER BY o.id FOR UPDATE`,
+    `SELECT ${COLUMNS} FROM orders o WHERE o.user_id = $1 AND o.status = 'pending_payment' AND o.group_cart_id IS NULL ORDER BY o.id FOR UPDATE`,
     [userId],
   );
   return rows;
 }
 
-export async function insertOrder(db, { userId, totalPaise, shippingAddress, idempotencyKey }) {
+export async function insertOrder(db, { userId, totalPaise, shippingAddress, idempotencyKey = null, groupCartId = null }) {
   const { rows } = await db.query(
-    `INSERT INTO orders AS o (user_id, total_paise, shipping_address, idempotency_key)
-     VALUES ($1, $2, $3, $4) RETURNING ${COLUMNS}`,
-    [userId, totalPaise, JSON.stringify(shippingAddress), idempotencyKey],
+    `INSERT INTO orders AS o (user_id, total_paise, shipping_address, idempotency_key, group_cart_id)
+     VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}`,
+    [userId, totalPaise, JSON.stringify(shippingAddress), idempotencyKey, groupCartId],
   );
   return rows[0];
 }

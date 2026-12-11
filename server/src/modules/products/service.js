@@ -1,4 +1,5 @@
 import { pool, withTransaction } from '../../db/pool.js';
+import { stockChanged } from '../../sockets/emitter.js';
 import { AppError } from '../../utils/AppError.js';
 import { paginate } from '../../utils/pagination.js';
 import { insertWithUniqueSlug } from '../../utils/slug.js';
@@ -113,6 +114,7 @@ export const adjustStock = ({ user, productId, delta, reason, req }) =>
       );
     }
     const after = await repo.setStockOnHand(client, productId, stockOnHand);
+    stockChanged([productId]);
     await audit(client, {
       actor: user,
       action: 'product.stock_adjust',
