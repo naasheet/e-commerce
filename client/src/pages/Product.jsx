@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import LoadState from '../components/LoadState.jsx';
 import AddToCart from '../features/cart/AddToCart.jsx';
-import AddToGroup from '../features/groups/AddToGroup.jsx';
 import Highlight from '../features/live/Highlight.jsx';
 import SaleBar from '../features/live/SaleBar.jsx';
 import liveStyles from '../features/live/live.module.css';
@@ -12,7 +11,6 @@ import Price from '../features/products/Price.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import StockBadge from '../features/products/StockBadge.jsx';
 import styles from '../features/products/products.module.css';
-import { useAuth } from '../context/AuthContext.jsx';
 import { useApi } from '../hooks/useApi.js';
 import { useLiveStock } from '../hooks/useLiveStock.js';
 import { useViewers } from '../hooks/useViewers.js';
@@ -38,7 +36,6 @@ function Gallery({ images, title }) {
 
 export default function Product() {
   const { slug } = useParams();
-  const { user } = useAuth();
   const result = useApi(`/products/${slug}`);
   const productId = result.data?.product.id;
   const live = useLiveStock(productId ? [productId] : []);
@@ -86,7 +83,6 @@ export default function Product() {
           </p>
           {/* Adding to the cart changes what is available, so the page reloads its data. */}
           <AddToCart key={product.id} product={product} onAdded={result.reload} />
-          {user && <AddToGroup productId={product.id} />}
           <p className={styles.description}>{product.description}</p>
         </div>
       </div>

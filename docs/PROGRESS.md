@@ -310,7 +310,7 @@ None yet.
 
 - Socket.io on the API's HTTP server. Users are identified by the access cookie; guests get an `anon_id` cookie.
 - Per-connection rate limit, zod validation of every payload, Origin check.
-- Rooms: `product:<id>`, `user:<id>`, `staff`; `group:<id>` is named for chunk 7.
+- Rooms: `product:<id>`, `user:<id>`, `staff`.
 - `sockets/emitter.js`: `emitAfterCommit(event, room, payload)` fires only after the surrounding transaction commits.
 - Live stock on the product page and visible cards, flash sale bar, viewer count, "bought in the last hour".
 - Logout and role changes disconnect the user's sockets so they reconnect with the right identity.
@@ -351,7 +351,9 @@ None.
 
 The root `package.json` overrides `ws` under `engine.io-client` to a release without the memory exhaustion advisory. `npm audit` is clean; `npm ls` labels the override "invalid". Remove it once `engine.io-client` allows the newer version.
 
-## Chunk 7: group carts with split payment
+## Chunk 7: group carts with split payment (removed in 8.2-8.3)
+
+History only: the feature, its tables, endpoints and events no longer exist.
 
 ### Built
 
@@ -450,3 +452,28 @@ Payment confirmation uses the existing `/api/payments/verify` and webhook.
 3. `npm test`: 71 pass, including `no overselling under load`, the chunk 5 payment and refund suites and `no longer serves group carts`.
 4. `grep -riE "group_cart|groupCart|group-cart" server/src --exclude-dir=migrations` prints nothing. (Migrations 001, 007 and 008 still name the old tables; applied migrations are never edited.)
 5. The client still shows the group pages until 8.3; their API calls now return 404.
+
+## 8.3 - Remove group cart (client) and green baseline
+
+### Built
+
+- Client: deleted the group pages (`Groups`, `GroupCart`, `JoinGroup`), routes `/groups`, `/groups/:id`, `/g/:token`, `features/groups/` (add to group, members, items, payment, share link, `useGroup`, toasts), the Toaster, the "Group carts" menu link, the "Shop together" links on the cart, "Add to group cart" on the product page, and the `group:cancelled` listener in `SocketContext`. `SocketContext` stays: it owns the connection that live stock uses.
+- `docs/BASELINE.md` deleted (it listed no failing tests and no TODOs, so nothing else needed fixing). `CLAUDE.md` no longer mentions group carts.
+- No endpoints, events, migrations, cache keys, jobs or env vars changed.
+
+### v2 baseline
+
+The starting point for chunk 9 on:
+
+- Features: chunks 1-6 (auth and sessions, sellers and catalog, cart and stock holds, flash sales, Razorpay payments, orders and refunds, live stock and viewer counts). Group carts and split payment are gone; migration 008 removed their schema.
+- Migrations 001-008 apply on a fresh database and on one with data.
+- `npm test`: 71 tests, all passing, twice in a row on the same test database.
+- Client builds with no warnings: about 277 KB JS (90 KB gz), 9 KB CSS (2.5 KB gz).
+- Not yet in the repo (from `CLAUDE.md`): Redis and its packages, TanStack Query, `compression`, `nodemailer`, design tokens and `client/src/ui`, `/loadtest`, Docker Compose, `docs/DEPLOY.md`. Socket presence and rate limits are still in process memory. The design frame is not applied yet.
+
+### How to test by hand
+
+1. `npm run migrate` on your dev database (applies 008), then `npm run dev`.
+2. Register, add to cart, check out, pay with a Razorpay test card, open the order page: it shows Paid.
+3. Open a product with a live flash sale in two tabs: the sale bar, viewer count and stock update in both after a purchase.
+4. `/groups` and `/g/anything` show the Not found page; the account menu has no "Group carts".

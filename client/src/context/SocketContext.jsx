@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { apiFetch } from '../api/client.js';
-import { toast } from '../features/groups/toasts.js';
 import { socket } from '../features/live/liveStore.js';
 import { useAuth } from './AuthContext.jsx';
 
@@ -38,8 +37,6 @@ export function SocketProvider({ children }) {
       }
     };
 
-    const onCancelled = ({ name, reason }) => toast(`Group order "${name}" was cancelled. ${reason}.`);
-    socket.on('group:cancelled', onCancelled);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onError);
@@ -48,7 +45,6 @@ export function SocketProvider({ children }) {
 
     return () => {
       clearTimeout(retry);
-      socket.off('group:cancelled', onCancelled);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onError);

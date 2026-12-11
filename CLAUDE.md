@@ -31,7 +31,7 @@ Write production-quality code, not demo code.
 /client/src  api (fetch wrapper, query keys), ui (design-system components),
              styles (tokens.css, base.css), context, features/<feature>, pages, hooks
 /loadtest    k6 scripts
-/docs        DESIGN.md, PERF.md, PROGRESS.md, DEPLOY.md, BASELINE.md
+/docs        DESIGN.md, PERF.md, PROGRESS.md, DEPLOY.md
 ```
 
 ## DATABASE RULES
@@ -48,8 +48,8 @@ Write production-quality code, not demo code.
 ## EXISTING TABLES (chunks 1-6)
 users, refresh_tokens, sellers, categories, products, flash_sales, carts,
 cart_items, stock_reservations (source: checkout | flash_sale), orders,
-order_items, seller_orders, order_events, payments, webhook_events, audit_logs
-(append-only). Group-cart tables are removed in chunk 8.
+order_items, seller_orders, order_events, payments, webhook_events, refund_requests,
+audit_logs (append-only).
 
 ## TABLES LATER CHUNKS ADD (names fixed so chunks agree)
 - 11: wishlists, search_queries, product_pairs (materialized view),
