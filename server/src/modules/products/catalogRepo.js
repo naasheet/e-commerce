@@ -8,6 +8,7 @@ const VISIBLE = `
   JOIN sellers s ON s.id = p.seller_id AND s.status = 'approved'
   LEFT JOIN LATERAL (
     SELECT f.id, f.sale_price_paise, f.sale_qty - f.sold_qty - f.reserved_qty AS remaining, f.per_user_limit,
+           f.sale_qty,
            f.ends_at
       FROM flash_sales f
      WHERE f.product_id = p.id AND f.status = 'approved'
@@ -25,7 +26,7 @@ const CARD = `
   p.stock_on_hand - p.stock_reserved AS available,
   s.store_name AS "storeName", s.slug AS "storeSlug",
   CASE WHEN fs.id IS NOT NULL THEN json_build_object(
-    'id', fs.id, 'salePricePaise', fs.sale_price_paise, 'remaining', fs.remaining,
+    'id', fs.id, 'salePricePaise', fs.sale_price_paise, 'remaining', fs.remaining, 'saleQty', fs.sale_qty,
     'perUserLimit', fs.per_user_limit, 'endsAt', fs.ends_at,
     'secondsRemaining', ceil(extract(epoch FROM fs.ends_at - now()))::int) END AS "flashSale"`;
 
@@ -128,4 +129,18 @@ export async function upcomingFlashSales(db, limit) {
     [limit],
   );
   return rows;
+}
+
+/** Units paid for in the last hour, leaving out orders that were cancelled or refunded since. */
+export async function boughtLastHour(db, productId) {
+  const { rows } = await db.query(
+    `SELECT COALESCE(sum(oi.qty), 0)::int AS qty
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id AND o.status IN ('paid', 'processing', 'shipped', 'delivered')
+      WHERE oi.product_id = $1
+        AND EXISTS (SELECT 1 FROM order_events e WHERE e.order_id = o.id AND e.status = 'paid'
+                       AND e.created_at > now() - interval '1 hour')`,
+    [productId],
+  );
+  return rows[0].qty;
 }

@@ -53,16 +53,16 @@ export const sellSaleReserved = (db, saleId, qty) =>
   ]);
 
 const COLUMNS = `id, product_id AS "productId", user_id AS "userId", qty, source,
-  flash_sale_id AS "flashSaleId", group_cart_id AS "groupCartId", order_id AS "orderId",
+  flash_sale_id AS "flashSaleId", order_id AS "orderId",
   status, extended, expires_at AS "expiresAt"`;
 
 export async function insertReservation(db, r) {
   const { rows } = await db.query(
     `INSERT INTO stock_reservations
-       (product_id, user_id, qty, source, flash_sale_id, group_cart_id, extended, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, now() + make_interval(secs => $9)))
+       (product_id, user_id, qty, source, flash_sale_id, extended, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now() + make_interval(secs => $8)))
      RETURNING ${COLUMNS}`,
-    [r.productId, r.userId, r.qty, r.source, r.flashSaleId ?? null, r.groupCartId ?? null,
+    [r.productId, r.userId, r.qty, r.source, r.flashSaleId ?? null,
       r.extended ?? false, r.expiresAt ?? null, r.ttlSeconds],
   );
   return rows[0];

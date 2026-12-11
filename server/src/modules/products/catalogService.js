@@ -15,6 +15,7 @@ export async function search({ page, ...filters }) {
 export async function getBySlug(slug) {
   const product = await repo.findBySlug(pool, slug);
   if (!product) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+  product.boughtLastHour = await repo.boughtLastHour(pool, product.id);
   const related = await repo.related(pool, {
     categoryId: product.categoryId,
     productId: product.id,

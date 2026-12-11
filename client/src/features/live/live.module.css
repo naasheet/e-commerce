@@ -1,0 +1,43 @@
+.changed {
+  border-radius: 4px;
+  animation: highlight 1.2s ease-out;
+}
+
+@keyframes highlight {
+  from {
+    background: #fde68a;
+    box-shadow: 0 0 0 3px #fde68a;
+  }
+  to {
+    background: transparent;
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.bar {
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f1d5d2;
+}
+
+.bar div {
+  height: 100%;
+  background: #b42318;
+  transition: width 0.4s ease-out;
+}
+
+.social {
+  color: #93540a;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .changed {
+    animation: none;
+  }
+
+  .bar div {
+    transition: none;
+  }
+}

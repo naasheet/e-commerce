@@ -15,7 +15,7 @@ export default function Cart() {
       <section>
         <h1>Your cart</h1>
         <p>
-          Your cart is empty. <Link to="/products">Browse products</Link>
+          Your cart is empty. <Link to="/products">Browse products</Link>.
         </p>
       </section>
     );

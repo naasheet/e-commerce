@@ -16,13 +16,18 @@ export function request({ actor, orderId, amountPaise, reason, req }) {
   return withTransaction(async (client) => {
     const order = await orderRepo.findById(client, orderId, { lock: true });
     if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
-    const payment = await paymentRepo.findByOrder(client, orderId);
-    if (payment?.status !== 'captured') throw new AppError(409, 'NOT_REFUNDABLE', 'This order has no payment to refund');
+    const captured = (await paymentRepo.listByOrder(client, orderId)).filter((p) => p.status === 'captured');
+    if (!captured.length) throw new AppError(409, 'NOT_REFUNDABLE', 'This order has no payment to refund');
 
-    const left = payment.amountPaise - payment.refundedPaise - (await repo.openAmount(client, payment.id));
-    if (amountPaise > left) {
-      throw new AppError(409, 'REFUND_TOO_LARGE', `At most ${left} paise can still be refunded`);
+    // A refund comes out of one payment; orders from the old group carts have several.
+    let payment;
+    let most = 0;
+    for (const candidate of captured) {
+      const left = candidate.amountPaise - candidate.refundedPaise - (await repo.openAmount(client, candidate.id));
+      most = Math.max(most, left);
+      if (!payment && amountPaise <= left) payment = candidate;
     }
+    if (!payment) throw new AppError(409, 'REFUND_TOO_LARGE', `At most ${most} paise can still be refunded`);
     const refund = await repo.insert(client, { orderId, paymentId: payment.id, amountPaise, reason, requestedBy: actor.id });
     await audit(client, { actor, action: 'refund.request', refund, req });
     return refund;
@@ -56,9 +61,12 @@ async function complete(client, refundId, razorpayRefundId, actor, req) {
 
   const refund = await repo.setStatus(client, refundId, 'processed', { razorpayRefundId });
   await paymentRepo.addRefunded(client, refund.paymentId, refund.amountPaise);
-  const payment = await paymentRepo.findByOrder(client, order.id);
+  const payments = await paymentRepo.listByOrder(client, order.id);
+  const full = payments
+    .filter((p) => ['captured', 'refunded'].includes(p.status))
+    .every((p) => p.refundedPaise >= p.amountPaise);
 
-  if (payment.refundedPaise >= payment.amountPaise) {
+  if (full) {
     // A cancelled order never took stock, so there is none to return.
     if (order.status !== 'cancelled') {
       const unshipped = (await orderRepo.listPackages(client, order.id))
@@ -73,7 +81,7 @@ async function complete(client, refundId, razorpayRefundId, actor, req) {
   }
   await orderRepo.insertEvent(client, {
     orderId: order.id,
-    status: payment.refundedPaise >= payment.amountPaise ? 'refunded' : order.status,
+    status: full ? 'refunded' : order.status,
     actorId: actor?.id,
     note: `Refunded ₹${(refund.amountPaise / 100).toFixed(2)}`,
   });
@@ -92,7 +100,7 @@ export async function approve({ actor, refundId, req }) {
     if (!['requested', 'failed'].includes(before.status)) {
       throw new AppError(409, 'INVALID_REFUND_STATUS', `This refund is ${before.status}`);
     }
-    const payment = await paymentRepo.findByOrder(client, before.orderId);
+    const payment = await paymentRepo.findBy(client, 'id', before.paymentId);
     const updated = await repo.setStatus(client, refundId, 'processing', { decidedBy: actor.id });
     await audit(client, { actor, action: 'refund.approve', refund: updated, before, req });
     return { refund: updated, paymentRef: payment.razorpayPaymentId };

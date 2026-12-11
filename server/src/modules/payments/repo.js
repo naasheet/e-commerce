@@ -11,7 +11,7 @@ export async function findByOrder(db, orderId) {
 }
 
 export async function findBy(db, column, value) {
-  if (!['razorpay_order_id', 'razorpay_payment_id'].includes(column)) throw new TypeError('unknown column');
+  if (!['id', 'razorpay_order_id', 'razorpay_payment_id'].includes(column)) throw new TypeError('unknown column');
   const { rows } = await db.query(`SELECT ${COLUMNS} FROM payments WHERE ${column} = $1`, [value]);
   return rows[0];
 }
@@ -53,3 +53,8 @@ export async function lockWebhook(db, eventId) {
 
 export const markWebhookProcessed = (db, eventId) =>
   db.query('UPDATE webhook_events SET processed_at = now() WHERE event_id = $1', [eventId]);
+
+export async function listByOrder(db, orderId) {
+  const { rows } = await db.query(`SELECT ${COLUMNS} FROM payments WHERE order_id = $1 ORDER BY created_at, id`, [orderId]);
+  return rows;
+}

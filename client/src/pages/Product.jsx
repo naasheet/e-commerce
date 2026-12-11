@@ -2,12 +2,18 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import LoadState from '../components/LoadState.jsx';
 import AddToCart from '../features/cart/AddToCart.jsx';
+import Highlight from '../features/live/Highlight.jsx';
+import SaleBar from '../features/live/SaleBar.jsx';
+import liveStyles from '../features/live/live.module.css';
+import { mergeLive } from '../features/live/liveStore.js';
 import FlashCountdown from '../features/products/FlashCountdown.jsx';
 import Price from '../features/products/Price.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import StockBadge from '../features/products/StockBadge.jsx';
 import styles from '../features/products/products.module.css';
 import { useApi } from '../hooks/useApi.js';
+import { useLiveStock } from '../hooks/useLiveStock.js';
+import { useViewers } from '../hooks/useViewers.js';
 
 function Gallery({ images, title }) {
   const [selected, setSelected] = useState(0);
@@ -31,8 +37,12 @@ function Gallery({ images, title }) {
 export default function Product() {
   const { slug } = useParams();
   const result = useApi(`/products/${slug}`);
+  const productId = result.data?.product.id;
+  const live = useLiveStock(productId ? [productId] : []);
+  const others = useViewers(productId) - 1;
   if (!result.data) return <LoadState {...result} />;
-  const { product, related } = result.data;
+  const { related } = result.data;
+  const product = mergeLive(result.data.product, live[productId]);
 
   return (
     <>
@@ -49,12 +59,25 @@ export default function Product() {
             <p>
               <span className={styles.flash}>Flash sale</span> <FlashCountdown sale={product.flashSale} />
               <br />
-              {product.flashSale.remaining} left at this price, limit {product.flashSale.perUserLimit} per customer
+              Limit {product.flashSale.perUserLimit} per customer
             </p>
           )}
+          {product.flashSale && (
+            <Highlight as="div" value={product.flashSale.remaining}>
+              <SaleBar sale={product.flashSale} />
+            </Highlight>
+          )}
           <p>
-            <StockBadge available={product.available} />
+            <Highlight value={product.available}>
+              <StockBadge available={product.available} />
+            </Highlight>
           </p>
+          {others >= 1 && (
+            <p className={liveStyles.social} aria-live="polite">
+              {others === 1 ? '1 other person' : `${others} others`} viewing this
+            </p>
+          )}
+          {product.boughtLastHour > 0 && <p className={liveStyles.social}>{product.boughtLastHour} bought in the last hour</p>}
           <p>
             Sold by <Link to={`/stores/${product.storeSlug}`}>{product.storeName}</Link>
           </p>

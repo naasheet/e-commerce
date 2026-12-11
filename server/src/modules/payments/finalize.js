@@ -23,16 +23,20 @@ async function lockOrder(db, orderId) {
  * Marks a captured payment's order as paid. Also accepts a cancelled order, because money can
  * arrive late: it is honoured if the stock is still there, and queued for refund if not.
  */
-export function finalizePayment(orderId, { razorpayPaymentId, client, req } = {}) {
+export function finalizePayment(orderId, { razorpayPaymentId, razorpayOrderId, client, req } = {}) {
   return inTransaction(client, async (db) => {
     const order = await lockOrder(db, orderId);
     if (!order) return null;
-    const payment = await repo.findByOrder(db, orderId);
+    const payment = razorpayOrderId
+      ? await repo.findBy(db, 'razorpay_order_id', razorpayOrderId)
+      : await repo.findByOrder(db, orderId);
     // A cancelled order with a captured payment has already been dealt with.
-    if (!payment || SETTLED.includes(order.status) || payment.status === 'captured') return order;
+    if (payment?.orderId !== orderId || SETTLED.includes(order.status) || payment.status === 'captured') return order;
 
     const items = await orderRepo.listItems(db, orderId);
-    const sold = await inventory.sellForOrder(orderId, items, db);
+    // Orders from the old group carts were paid in shares: one share never pays for the whole order.
+    const sold = payment.amountPaise >= order.totalPaise && (await inventory.sellForOrder(orderId, items, db));
+    if (!sold) await inventory.releaseForOrder(orderId, db);
     await repo.markCaptured(db, payment.id, razorpayPaymentId);
 
     const status = sold ? 'paid' : 'cancelled';

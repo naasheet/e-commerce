@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import { env } from '../config/env.js';
 
@@ -20,14 +21,31 @@ pool.on('error', (error) => console.error('Idle database client error:', error.m
 
 export const query = (text, params) => pool.query(text, params);
 
+const commitHooks = new AsyncLocalStorage();
+
+/** Runs task when the current transaction commits, or now if there is none. */
+export function afterCommit(task) {
+  const hooks = commitHooks.getStore();
+  if (hooks) hooks.push(task);
+  else task();
+}
+
 /** Runs fn(client) in a transaction: commits if it resolves, rolls back if it throws. */
 export async function withTransaction(fn) {
   const client = await pool.connect();
   let broken;
+  const hooks = [];
   try {
     await client.query('BEGIN');
-    const result = await fn(client);
+    const result = await commitHooks.run(hooks, () => fn(client));
     await client.query('COMMIT');
+    for (const task of hooks) {
+      try {
+        task();
+      } catch (error) {
+        console.error('After-commit task failed:', error.message); // the data is already saved
+      }
+    }
     return result;
   } catch (error) {
     try {

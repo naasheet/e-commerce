@@ -26,7 +26,7 @@ export async function verify({ user, orderRef, paymentRef, signature, req }) {
     await logBadSignature('payment.signature_invalid', user, payment.id, { orderRef, paymentRef }, req);
     throw badSignature();
   }
-  const order = await finalizePayment(payment.orderId, { razorpayPaymentId: paymentRef, req });
+  const order = await finalizePayment(payment.orderId, { razorpayOrderId: orderRef, razorpayPaymentId: paymentRef, req });
   return { orderId: order.id, status: order.status };
 }
 
@@ -39,7 +39,7 @@ const handlers = {
       console.warn(`Webhook amount ${entity.amount} does not match order ${ours.orderId}`);
       return;
     }
-    await finalizePayment(ours.orderId, { razorpayPaymentId: entity.id, client, req });
+    await finalizePayment(ours.orderId, { razorpayOrderId: entity.order_id, razorpayPaymentId: entity.id, client, req });
   },
 
   async 'payment.failed'({ payment }, client) {

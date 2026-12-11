@@ -300,6 +300,23 @@ describe('webhook', () => {
     assert.deepEqual(await stock(product), { onHand: 8, reserved: 0 });
   });
 
+  it('never sells an order for a payment smaller than its total (an old group share)', async () => {
+    const product = await makeProduct(stores[0], 10000);
+    const order = await placeOrder([[product, 2]]);
+    const share = order.amountPaise / 2;
+    await pool.query('UPDATE payments SET amount_paise = $2 WHERE order_id = $1', [order.orderId, share]);
+
+    const event = captured(order, 'pay_share');
+    event.payment.entity.amount = share;
+    await deliver('payment.captured', event);
+    assert.equal(await status(order), 'cancelled');
+    assert.deepEqual(await stock(product), { onHand: 10, reserved: 0 });
+    const refunds = await all('SELECT amount_paise::int AS amount, status FROM refund_requests WHERE order_id = $1', [
+      order.orderId,
+    ]);
+    assert.deepEqual(refunds, [{ amount: share, status: 'requested' }]);
+  });
+
   it('requests a refund when money arrives after the stock has gone', async () => {
     const product = await makeProduct(stores[0], 10000, 2);
     const order = await placeOrder([[product, 2]]);

@@ -304,3 +304,176 @@ None yet.
 - **Never run against real Razorpay** (no test keys yet): a card or UPI payment, and a refund appearing in the dashboard.
 - Support and admin screens (API only).
 
+## Chunk 6: live stock and viewer counts
+
+### Built
+
+- Socket.io on the API's HTTP server. Users are identified by the access cookie; guests get an `anon_id` cookie.
+- Per-connection rate limit, zod validation of every payload, Origin check.
+- Rooms: `product:<id>`, `user:<id>`, `staff`.
+- `sockets/emitter.js`: `emitAfterCommit(event, room, payload)` fires only after the surrounding transaction commits.
+- Live stock on the product page and visible cards, flash sale bar, viewer count, "bought in the last hour".
+- Logout and role changes disconnect the user's sockets so they reconnect with the right identity.
+
+### Endpoints
+
+No new routes. `GET /api/products/:slug` now includes `boughtLastHour`; flash sale objects include `saleQty`.
+
+### Socket events
+
+| Direction | Event | Payload |
+|---|---|---|
+| client → server | `product:watch`, `product:unwatch` | `{ productIds }` (at most 60 watched per connection) |
+| client → server | `product:view`, `product:unview` | `{ productId }` |
+| server → client | `stock:update` | `{ productId, available, flashSale: { remaining } or null }` |
+| server → client | `viewers:update` | `{ productId, count }` |
+| server → client | `session` | `{ userId }` or `{ userId: null }` for a guest |
+
+Stock updates for one product are batched over 250 ms. Viewer counts are sent at most once every 2 seconds per product.
+
+### Migrations
+
+None.
+
+### Limits to know
+
+- **Presence and broadcasts are per server instance.** Running several instances needs a shared Socket.io adapter, which is a new dependency (ask before adding). Until then, a change made on one instance is not announced to browsers connected to another.
+- A viewer is a logged-in user or an anonymous cookie. Someone who clears cookies, or opens a private window, counts again.
+- The page shows the other viewers (the total minus yourself), from one other person upwards.
+- The cart and checkout pages do not update live.
+
+### How to test
+
+- `npm test` covers the handshake, validation, rate limit, batching, rollback, expiry, viewer counting and throttling.
+- In the browser: open one product in a normal and a private window, then buy in one.
+
+### Dependency note
+
+The root `package.json` overrides `ws` under `engine.io-client` to a release without the memory exhaustion advisory. `npm audit` is clean; `npm ls` labels the override "invalid". Remove it once `engine.io-client` allows the newer version.
+
+## Chunk 7: group carts with split payment (removed in 8.2-8.3)
+
+History only: the feature, its tables, endpoints and events no longer exist.
+
+### Built
+
+- Create a group, invite by link, join, remove or leave, member limit, new link.
+- Shared items, each recording who added it. Members change their own; the owner changes any.
+- Lock, unlock, checkout: one stock hold and one order for the group, one Razorpay order per payer. "Owner pays" is the same flow with a single payer.
+- Deadline job: collects shares paid with the browser closed, otherwise cancels, releases stock and refunds.
+- Client: Shop together, group list and group page, "Add to group cart" on product pages, presence dots, toasts, WhatsApp share.
+
+### Endpoints
+
+| Method | Path | Access |
+|---|---|---|
+| GET, POST | `/api/group-carts` | logged in; POST `{ name, split_mode, max_members? }` |
+| POST | `/api/group-carts/join/:token` | logged in |
+| GET | `/api/group-carts/:id` | member |
+| PATCH | `/api/group-carts/:id` | owner |
+| POST | `/api/group-carts/:id/invite`, `/lock`, `/unlock`, `/checkout` | owner |
+| DELETE | `/api/group-carts/:id/members/:userId` | owner, or yourself to leave |
+| POST, PATCH, DELETE | `/api/group-carts/:id/items`, `/items/:itemId` | member (own items), owner (any) |
+| POST | `/api/group-carts/:id/pay` | a member with a share |
+
+Payment confirmation uses the existing `/api/payments/verify` and webhook.
+
+### Socket events (room `group:<id>`)
+
+- Client → server: `group:watch`, `group:unwatch` (`{ groupId }`, membership checked).
+- Server → client: `group:member_joined`, `member_left`, `item_added`, `item_updated`, `item_removed`, `locked`, `unlocked`, `checkout_started`, `payment_update`, `completed`, `cancelled`, plus `updated` (settings or invite link) and `presence` (`{ groupId, online }`).
+- Every change carries the group's `version`. The client refetches when it sees a newer one, and on every reconnect.
+
+### Migrations
+
+- `007_group_carts.sql`: `group_carts.name`, `max_members`, `version`.
+
+### Audit actions
+
+`group_cart.cancel` (and `order.paid` when the last share arrives).
+
+### Configuration
+
+- `GROUP_PAYMENT_SECONDS` (default 1200). Overdue groups are closed within about 10 seconds of the deadline.
+
+### Behaviour to know
+
+- Group carts use the regular price. Flash sale prices do not apply.
+- Unlocking is possible only before checkout.
+- A declined payment does not end the group; the member can retry until the deadline.
+- A share paid after the group was cancelled is refunded automatically.
+- Support refund requests on a group order come out of one member's payment at a time.
+- There is no shipping charge; the share calculation already splits one exactly if added.
+
+### Not covered yet
+
+- As in chunk 5, never run against real Razorpay.
+
+
+## 8.1 - Frames into the repo and baseline report
+
+### Built
+
+- `CLAUDE.md` (repo root): shared context v2 plus the END-OF-CHUNK steps. Replaces `docs/CONTEXT.md`, which is deleted.
+- `docs/DESIGN.md` (design frame) and `docs/PERF.md` (performance frame).
+- `docs/BASELINE.md`: test results on a fresh database (78/78 pass), TODOs (none), the full removal list for the group cart / split payment feature (8.2-8.3), and gaps between the repo and CLAUDE.md.
+- No code, endpoints, socket events, migrations, cache keys, jobs or env vars changed.
+
+### How to test by hand
+
+1. Create an empty database, point `DATABASE_URL` at it, run `npm run migrate` and `npm run seed`: 001-007 apply, seed prints the test accounts.
+2. `npm test` with `TEST_DATABASE_URL` set to another empty database: 78 pass, 0 fail.
+3. Check `CLAUDE.md`, `docs/DESIGN.md`, `docs/PERF.md`, `docs/BASELINE.md` exist and `docs/CONTEXT.md` does not.
+
+## 8.2 - Remove group cart and split payment (server + database)
+
+### Built
+
+- Migration `008_remove_group_cart.sql`, safe on a database with data, in one transaction:
+  - gives back stock (and flash sale stock) held by active `group_cart` reservations and marks them `released`;
+  - cancels group orders still `pending_payment` (order, seller orders, unpaid payments, order event, audit log) and queues each captured share as a `requested` refund for an admin;
+  - moves group refunds the old worker had left `processing` to `failed`, so an admin can resend them (sending looks for an existing Razorpay refund first);
+  - maps remaining `group_cart` reservations to `checkout`, recreates `reservation_source` as `('checkout', 'flash_sale')`, drops `orders.group_cart_id`, `stock_reservations.group_cart_id`, the three group tables and their enums.
+- Deleted: `modules/group-carts/`, `jobs/groupDeadline.js` (deadline + automatic refund worker), the `group:<id>` room, `group:watch` / `group:unwatch` and every `group:*` emit, `group_cart:manage:own`, `GROUP_PAYMENT_SECONDS`.
+- `orders/repo.js`, `payments/service.js` back to their chunk 6 form. Inventory `reserve` no longer takes `groupCartId`. Payment reconciliation no longer skips group orders.
+- Old group orders keep several payment rows, so the paths that read payments still handle that:
+  - `finalizePayment` settles the exact payment named by `razorpayOrderId` (verify and webhook pass it). A payment smaller than the order total never sells the order: stock is released, the order is cancelled and a refund is requested.
+  - Refund approval sends the refund against the request's own payment (it used the order's latest payment).
+
+### Endpoints, events, env, jobs
+
+- Removed: all of `/api/group-carts/*` (now 404), socket events `group:*`, env var `GROUP_PAYMENT_SECONDS`, the group deadline job.
+- No new endpoints, events, cache keys or jobs.
+
+### How to test by hand
+
+1. Fresh database: `npm run migrate` applies 001-008; `npm run seed` works.
+2. Copy of an existing database (`pg_dump` 16 into a new database), then `npm run migrate`: 008 applies. Check `\dT reservation_source` lists only `checkout, flash_sale`, and no `group_*` tables remain.
+3. `npm test`: 71 pass, including `no overselling under load`, the chunk 5 payment and refund suites and `no longer serves group carts`.
+4. `grep -riE "group_cart|groupCart|group-cart" server/src --exclude-dir=migrations` prints nothing. (Migrations 001, 007 and 008 still name the old tables; applied migrations are never edited.)
+5. The client still shows the group pages until 8.3; their API calls now return 404.
+
+## 8.3 - Remove group cart (client) and green baseline
+
+### Built
+
+- Client: deleted the group pages (`Groups`, `GroupCart`, `JoinGroup`), routes `/groups`, `/groups/:id`, `/g/:token`, `features/groups/` (add to group, members, items, payment, share link, `useGroup`, toasts), the Toaster, the "Group carts" menu link, the "Shop together" links on the cart, "Add to group cart" on the product page, and the `group:cancelled` listener in `SocketContext`. `SocketContext` stays: it owns the connection that live stock uses.
+- `docs/BASELINE.md` deleted (it listed no failing tests and no TODOs, so nothing else needed fixing). `CLAUDE.md` no longer mentions group carts.
+- No endpoints, events, migrations, cache keys, jobs or env vars changed.
+
+### v2 baseline
+
+The starting point for chunk 9 on:
+
+- Features: chunks 1-6 (auth and sessions, sellers and catalog, cart and stock holds, flash sales, Razorpay payments, orders and refunds, live stock and viewer counts). Group carts and split payment are gone; migration 008 removed their schema.
+- Migrations 001-008 apply on a fresh database and on one with data.
+- `npm test`: 71 tests, all passing, twice in a row on the same test database.
+- Client builds with no warnings: about 277 KB JS (90 KB gz), 9 KB CSS (2.5 KB gz).
+- Not yet in the repo (from `CLAUDE.md`): Redis and its packages, TanStack Query, `compression`, `nodemailer`, design tokens and `client/src/ui`, `/loadtest`, Docker Compose, `docs/DEPLOY.md`. Socket presence and rate limits are still in process memory. The design frame is not applied yet.
+
+### How to test by hand
+
+1. `npm run migrate` on your dev database (applies 008), then `npm run dev`.
+2. Register, add to cart, check out, pay with a Razorpay test card, open the order page: it shows Paid.
+3. Open a product with a live flash sale in two tabs: the sale bar, viewer count and stock update in both after a purchase.
+4. `/groups` and `/g/anything` show the Not found page; the account menu has no "Group carts".
