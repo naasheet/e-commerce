@@ -34,6 +34,18 @@ Write production-quality code, not demo code.
 /docs        DESIGN.md, PERF.md, PROGRESS.md, DEPLOY.md
 ```
 
+## RUNNING IT
+- `npm run stack:up` / `npm run stack:down`: PostgreSQL 16 + Redis 7 in Docker
+  (compose profile `dev`; `--profile full` adds two API containers). Then
+  `npm run migrate`, `npm run seed`, `npm run dev`. `npm test` needs the stack up.
+- Env: `DATABASE_URL`, `REDIS_URL` (default redis://localhost:6379) in server/.env.
+- Redis: one shared ioredis client in `server/src/lib/redis.js` (`redis`; `getSubscriber()`
+  for pub/sub; `closeRedis()` on shutdown). It connects lazily and fails a command
+  after 1 s instead of queueing. Treat Redis as a cache: never the source of truth.
+- `GET /api/health` = process + database; `GET /api/ready` = database, migrations
+  applied and Redis ping (503 if any fails).
+- API image: `server/Dockerfile`, built from the repo root.
+
 ## DATABASE RULES
 - uuid PKs (gen_random_uuid()), timestamptz DEFAULT now(), money ALWAYS integer
   paise (*_paise). Rates in basis points (*_bps). Never floats for money or tax.

@@ -24,6 +24,14 @@ async function loadMigrations() {
   );
 }
 
+/** Names of migrations on disk that the database has not applied yet. */
+export async function pendingMigrations(db = pool) {
+  const migrations = await loadMigrations();
+  const { rows } = await db.query('SELECT name FROM schema_migrations');
+  const applied = new Set(rows.map((r) => r.name));
+  return migrations.filter((m) => !applied.has(m.name)).map((m) => m.name);
+}
+
 /** Applies pending migrations, one transaction each. Returns the names applied. */
 export async function migrate({ log = console.log } = {}) {
   const migrations = await loadMigrations();

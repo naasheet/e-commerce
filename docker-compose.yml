@@ -1,0 +1,73 @@
+# npm run stack:up   -> postgres + redis for local development (profile "dev")
+# docker compose --profile full up -d --build -> also two API instances (nginx arrives in 9.6)
+name: marketplace
+
+x-api: &api
+  build:
+    context: .
+    dockerfile: server/Dockerfile
+  image: marketplace-api
+  env_file:
+    - path: server/.env
+      required: false
+  environment:
+    NODE_ENV: production
+    PORT: 4000
+    DATABASE_URL: postgres://postgres:postgres@postgres:5432/marketplace
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  healthcheck:
+    test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:4000/api/ready']
+    interval: 10s
+    timeout: 3s
+    retries: 5
+  restart: unless-stopped
+  profiles: [full]
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: marketplace
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d marketplace']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    profiles: [dev, full]
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    profiles: [dev, full]
+
+  # Two instances of one image. Ports 4001 and 4002 until nginx fronts them in 9.6.
+  api-1:
+    <<: *api
+    ports: ['4001:4000']
+  api-2:
+    <<: *api
+    ports: ['4002:4000']
+
+volumes:
+  pgdata:
+  redisdata:

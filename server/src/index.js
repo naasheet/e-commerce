@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { pool } from './db/pool.js';
+import { closeRedis } from './lib/redis.js';
 import { reconcilePayments } from './jobs/paymentReconciliation.js';
 import { startReservationExpiry } from './jobs/reservationExpiry.js';
 import { createSocketServer } from './sockets/index.js';
@@ -22,7 +23,9 @@ function shutdown() {
   stopExpiry();
   stopReconciliation();
   // Closing Socket.io also closes the HTTP server it is attached to.
-  closeSockets().then(() => pool.end()).finally(() => process.exit(0));
+  closeSockets()
+    .then(() => Promise.all([pool.end(), closeRedis()]))
+    .finally(() => process.exit(0));
   setTimeout(() => process.exit(1), 10_000).unref();
 }
 

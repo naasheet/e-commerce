@@ -477,3 +477,28 @@ The starting point for chunk 9 on:
 2. Register, add to cart, check out, pay with a Razorpay test card, open the order page: it shows Paid.
 3. Open a product with a live flash sale in two tabs: the sale bar, viewer count and stock update in both after a purchase.
 4. `/groups` and `/g/anything` show the Not found page; the account menu has no "Group carts".
+
+## 9.1 - Docker Compose and Redis
+
+### Built
+
+- `docker-compose.yml`:
+  - Profile `dev`: `postgres:16-alpine` (postgres/postgres, database `marketplace`) and `redis:7-alpine` (appendonly off, maxmemory 256mb, allkeys-lru). Named volumes `pgdata` and `redisdata`, healthchecks, host ports `POSTGRES_PORT` (default 5432) and `REDIS_PORT` (6379).
+  - Profile `full`: adds `api-1` and `api-2` from one image on ports 4001 and 4002, healthchecked on `/api/ready`. nginx comes in 9.6.
+- `server/Dockerfile`: two stages on `node:20-alpine`, `npm ci --omit=dev` for the server workspace only, runs as `node`. Built from the repo root because the lockfile is the workspace's. `.dockerignore` keeps out `.env`, `node_modules`, the client, docs and tests. The image is 228 MB.
+- `server/src/lib/redis.js`: one shared ioredis client, `getSubscriber()` for a pub/sub connection when one is needed, and `closeRedis()`, called on SIGINT/SIGTERM. Connects lazily, and a command fails after 1 s instead of waiting.
+- `REDIS_URL` in the zod config (default `redis://localhost:6379`). `.env.example` now matches the compose credentials.
+- `GET /api/ready`: database ping, no pending migrations (`pendingMigrations()` in `db/migrate.js`), Redis ping. 200 when all pass, otherwise 503 with `{ status, db, migrations, redis, pending? }`. `GET /api/health` is unchanged.
+- Root scripts `stack:up` (`docker compose --profile dev up -d --wait`) and `stack:down`. New `README.md` with the quick start.
+- New package: `ioredis` (server).
+
+### Endpoints, events, cache keys, jobs
+
+- New: `GET /api/ready`. No socket events, cache keys or jobs yet.
+- Env: `REDIS_URL`; for compose only, `POSTGRES_PORT` and `REDIS_PORT`.
+
+### How to test by hand
+
+1. Clean clone: `npm install`, copy `server/.env.example` to `server/.env` and fill in the JWT secrets, then `npm run stack:up`, `npm run migrate`, `npm run seed`, `npm run dev`. http://localhost:5173 loads and `curl localhost:4000/api/ready` returns 200.
+2. `docker compose stop redis`: `/api/ready` returns 503 with `"redis":"down"` within about 1 s, and `/api/health` stays 200. `docker compose --profile dev start redis`: ready goes back to 200 without restarting the API.
+3. `docker compose --profile full up -d --build --wait`: `curl localhost:4001/api/ready` and `:4002` both return 200 (migrate the database first).

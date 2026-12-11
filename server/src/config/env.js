@@ -17,6 +17,7 @@ const schema = z
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
     CLIENT_URL: z.url().transform((value) => new URL(value).origin),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6379'),
     JWT_ACCESS_SECRET: secret,
     JWT_REFRESH_SECRET: secret,
     RAZORPAY_KEY_ID: required,
