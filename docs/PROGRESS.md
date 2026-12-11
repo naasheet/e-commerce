@@ -407,3 +407,18 @@ Payment confirmation uses the existing `/api/payments/verify` and webhook.
 
 - As in chunk 5, never run against real Razorpay.
 
+
+## 8.1 - Frames into the repo and baseline report
+
+### Built
+
+- `CLAUDE.md` (repo root): shared context v2 plus the END-OF-CHUNK steps. Replaces `docs/CONTEXT.md`, which is deleted.
+- `docs/DESIGN.md` (design frame) and `docs/PERF.md` (performance frame).
+- `docs/BASELINE.md`: test results on a fresh database (78/78 pass), TODOs (none), the full removal list for the group cart / split payment feature (8.2-8.3), and gaps between the repo and CLAUDE.md.
+- No code, endpoints, socket events, migrations, cache keys, jobs or env vars changed.
+
+### How to test by hand
+
+1. Create an empty database, point `DATABASE_URL` at it, run `npm run migrate` and `npm run seed`: 001-007 apply, seed prints the test accounts.
+2. `npm test` with `TEST_DATABASE_URL` set to another empty database: 78 pass, 0 fail.
+3. Check `CLAUDE.md`, `docs/DESIGN.md`, `docs/PERF.md`, `docs/BASELINE.md` exist and `docs/CONTEXT.md` does not.
