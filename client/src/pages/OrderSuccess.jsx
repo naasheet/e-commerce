@@ -1,12 +1,13 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
+import { orderQuery } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
-import { useApi } from '../hooks/useApi.js';
 import { formatPrice } from '../utils/money.js';
 
 export default function OrderSuccess() {
   const { id } = useParams();
-  const result = useApi(`/orders/${id}`);
-  if (!result.data) return <LoadState {...result} />;
+  const result = useQuery(orderQuery(id));
+  if (!result.data) return <LoadState query={result} />;
   const { order } = result.data;
 
   if (order.status === 'pending_payment') {
@@ -14,7 +15,7 @@ export default function OrderSuccess() {
       <section>
         <h1>Confirming your payment</h1>
         <p>This can take a few minutes. You do not need to pay again.</p>
-        <button type="button" onClick={result.reload}>
+        <button type="button" onClick={() => result.refetch()}>
           Check again
         </button>{' '}
         <Link to="/orders">My orders</Link>

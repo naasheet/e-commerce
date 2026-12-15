@@ -1,10 +1,8 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext.jsx';
 import { formatDuration, useCountdown } from '../../hooks/useCountdown.js';
 import { formatPrice } from '../../utils/money.js';
 import { MAX_QTY } from './guestCart.js';
-import { describeError } from './messages.js';
 import styles from './cart.module.css';
 
 function HoldTimer({ line, onExpired }) {
@@ -22,22 +20,9 @@ function HoldTimer({ line, onExpired }) {
 
 export default function CartLine({ line }) {
   const { setQty, remove, reload } = useCart();
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
-
-  async function change(action) {
-    setPending(true);
-    setError('');
-    try {
-      await action();
-    } catch (failure) {
-      setError(describeError(failure));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const step = (qty) => change(() => setQty(line.productId, qty));
+  // Shown at once; a refusal rolls the line back and shows a toast.
+  const ignore = () => {};
+  const step = (qty) => setQty(line.productId, qty).catch(ignore);
 
   return (
     <li className={styles.line}>
@@ -56,20 +41,15 @@ export default function CartLine({ line }) {
             {w.message}
           </p>
         ))}
-        {error && (
-          <p role="alert" className={styles.warn}>
-            {error}
-          </p>
-        )}
         <div className={styles.qty}>
-          <button type="button" aria-label={`Fewer of ${line.title}`} disabled={pending || line.qty <= 1} onClick={() => step(line.qty - 1)}>
+          <button type="button" aria-label={`Fewer of ${line.title}`} disabled={line.qty <= 1} onClick={() => step(line.qty - 1)}>
             −
           </button>
           <span aria-label="Quantity">{line.qty}</span>
-          <button type="button" aria-label={`More of ${line.title}`} disabled={pending || line.qty >= MAX_QTY} onClick={() => step(line.qty + 1)}>
+          <button type="button" aria-label={`More of ${line.title}`} disabled={line.qty >= MAX_QTY} onClick={() => step(line.qty + 1)}>
             +
           </button>
-          <button type="button" disabled={pending} onClick={() => change(() => remove(line.productId))}>
+          <button type="button" onClick={() => remove(line.productId).catch(ignore)}>
             Remove
           </button>
         </div>

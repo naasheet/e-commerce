@@ -1,29 +1,30 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
+import { keys } from '../api/keys.js';
+import { get } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import Pagination from '../components/Pagination.jsx';
 import orderStyles from '../features/orders/orders.module.css';
 import ProductTable from '../features/sellers/ProductTable.jsx';
 import SellerOrders from '../features/sellers/SellerOrders.jsx';
 import styles from '../features/sellers/dashboard.module.css';
-import { useApi } from '../hooks/useApi.js';
 import { formatPrice } from '../utils/money.js';
 
 export default function Seller() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const summary = useApi('/seller/summary');
-  const earnings = useApi('/seller/earnings');
+  const summary = useQuery({ queryKey: keys.seller.summary, queryFn: get('/seller/summary') });
+  const earnings = useQuery({ queryKey: keys.seller.earnings, queryFn: get('/seller/earnings') });
   const tab = searchParams.get('tab') === 'orders' ? 'orders' : 'products';
-  const products = useApi(`/seller/products?${searchParams}`);
+  const products = useQuery({
+    queryKey: keys.seller.products(searchParams.toString()),
+    queryFn: get(`/seller/products?${searchParams}`),
+    enabled: tab === 'products',
+  });
 
-  if (!summary.data) return <LoadState {...summary} />;
+  if (!summary.data) return <LoadState query={summary} />;
   const { store, productCount, lowStockCount, unitsSold, revenue30dPaise } = summary.data;
   const suspended = store.status !== 'approved';
 
-  const refresh = () => {
-    summary.reload();
-    earnings.reload();
-    products.reload();
-  };
   const filterBy = (status) => setSearchParams(status ? { status } : {});
 
   const cards = [
@@ -72,7 +73,6 @@ export default function Seller() {
         <SellerOrders
           cursor={searchParams.get('cursor')}
           onPage={(cursor) => setSearchParams(cursor ? { tab, cursor } : { tab })}
-          onChanged={refresh}
         />
       ) : (
         <>
@@ -90,11 +90,11 @@ export default function Seller() {
         </div>
 
         {/* Keep showing the table while it reloads, so inline edits do not flicker. */}
-        {!products.data && <LoadState {...products} />}
+        {!products.data && <LoadState query={products} />}
         {products.data && (
           <>
             {products.data.items.length ? (
-              <ProductTable products={products.data.items} readOnly={suspended} onChanged={refresh} />
+              <ProductTable products={products.data.items} readOnly={suspended} />
             ) : (
               <p>No products here yet.</p>
             )}

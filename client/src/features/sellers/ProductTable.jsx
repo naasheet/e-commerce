@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSellerChanged } from './useSellerChanged.js';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '../../api/client.js';
 import { formatPrice } from '../../utils/money.js';
@@ -27,7 +28,8 @@ function ArchiveButton({ product, disabled, onDone, onError }) {
   );
 }
 
-export default function ProductTable({ products, readOnly, onChanged }) {
+export default function ProductTable({ products, readOnly }) {
+  const onChanged = useSellerChanged();
   const [error, setError] = useState('');
 
   return (

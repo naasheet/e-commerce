@@ -1,4 +1,5 @@
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useCart } from '../context/CartContext.jsx';
 import styles from './Header.module.css';
 import UserMenu from './UserMenu.jsx';
@@ -6,13 +7,38 @@ import UserMenu from './UserMenu.jsx';
 export default function Header() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { pathname } = useLocation();
   const currentQuery = searchParams.get('q') ?? '';
   const count = useCart().cart?.itemCount ?? 0;
+  const [text, setText] = useState(currentQuery);
+  const [shownQuery, setShownQuery] = useState(currentQuery);
+  const typing = useRef(null);
+
+  // Follow the URL (back button, a category link), but not the echo of our own typing.
+  if (currentQuery !== shownQuery) {
+    setShownQuery(currentQuery);
+    if (currentQuery !== text.trim()) setText(currentQuery);
+  }
+  useEffect(() => () => clearTimeout(typing.current), []);
+
+  const search = (q, options) => navigate(q ? `/products?q=${encodeURIComponent(q)}` : '/products', options);
+
+  /** Results follow the typing 250 ms after it pauses; the older request is cancelled by React Query. */
+  function handleChange(event) {
+    setText(event.target.value);
+    clearTimeout(typing.current);
+    const q = event.target.value.trim();
+    const onResults = pathname === '/products';
+    typing.current = setTimeout(() => {
+      if (q === currentQuery || (!onResults && q.length < 2)) return;
+      search(q, { replace: onResults }); // one history entry per search, not per keystroke
+    }, 250);
+  }
 
   function handleSearch(event) {
     event.preventDefault();
-    const q = new FormData(event.currentTarget).get('q').trim();
-    navigate(q ? `/products?q=${encodeURIComponent(q)}` : '/products');
+    clearTimeout(typing.current);
+    search(text.trim());
   }
 
   return (
@@ -22,8 +48,7 @@ export default function Header() {
       </Link>
 
       <form role="search" className={styles.search} onSubmit={handleSearch}>
-        {/* The key resets the box when the URL query changes, e.g. on back navigation. */}
-        <input key={currentQuery} type="search" name="q" defaultValue={currentQuery} placeholder="Search products" aria-label="Search products" />
+        <input type="search" name="q" value={text} onChange={handleChange} placeholder="Search products" aria-label="Search products" />
         <button type="submit">Search</button>
       </form>
 

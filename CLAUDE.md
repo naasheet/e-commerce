@@ -107,6 +107,14 @@ audit_logs (append-only).
 - support: read users/orders, order notes, raise refund requests, view returns.
 - admin: everything, incl. approvals, platform coupons, moderation, role changes.
 
+## CLIENT DATA
+- One QueryClient (`client/src/api/queryClient.js`) with per-key freshness defaults; keys only from
+  `client/src/api/keys.js`. Reads: `useQuery` with `get(path)` (passes the AbortSignal). After a write,
+  invalidate by key prefix. Cart writes go through `useCart()` (optimistic, scope `cart`, toast on error).
+- Live stock is the `keys.stock(id)` cache entry, written by the socket; HTTP `/stock` only while it is down.
+- `toast(message)` from `components/Toaster.jsx`. Pages are `React.lazy` in `App.jsx`.
+- `npm test` runs server tests, then client unit tests (`client` workspace `test` script).
+
 ## CODING RULES
 - routes -> controller (HTTP only) -> service (logic + transactions) -> repo (SQL).
 - zod on every body/query/param. Errors: { error: { code, message } }.

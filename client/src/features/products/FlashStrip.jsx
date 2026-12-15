@@ -1,9 +1,11 @@
-import { useApi } from '../../hooks/useApi.js';
+import { useQuery } from '@tanstack/react-query';
+import { keys } from '../../api/keys.js';
+import { get } from '../../api/queryClient.js';
 import ProductCard from './ProductCard.jsx';
 import styles from './products.module.css';
 
 export default function FlashStrip() {
-  const { data } = useApi('/flash-sales/live');
+  const { data } = useQuery({ queryKey: keys.flashSales.live, queryFn: get('/flash-sales/live') });
   const items = data?.items ?? [];
   if (items.length === 0) return null;
 

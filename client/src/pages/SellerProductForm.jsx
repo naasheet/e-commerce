@@ -1,16 +1,20 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client.js';
+import { keys } from '../api/keys.js';
+import { categoriesQuery, get } from '../api/queryClient.js';
 import styles from '../components/Form.module.css';
 import FormField from '../components/FormField.jsx';
 import LoadState from '../components/LoadState.jsx';
 import { flattenCategories } from '../features/products/catalogParams.js';
+import { useSellerChanged } from '../features/sellers/useSellerChanged.js';
 import { imageUrls, validateProduct } from '../features/sellers/validation.js';
-import { useApi } from '../hooks/useApi.js';
 import { useForm } from '../hooks/useForm.js';
 import { paiseToRupees, rupeesToPaise } from '../utils/money.js';
 
 function ProductForm({ product, categories }) {
   const navigate = useNavigate();
+  const changed = useSellerChanged();
   const { errors, serverError, pending, handleSubmit } = useForm(validateProduct, async (values) => {
     const body = {
       title: values.title,
@@ -26,6 +30,7 @@ function ProductForm({ product, categories }) {
       method: product ? 'PATCH' : 'POST',
       body: product ? body : { ...body, stock: Number(values.stock) },
     });
+    changed();
     navigate('/seller');
   });
 
@@ -69,15 +74,15 @@ function ProductForm({ product, categories }) {
 }
 
 function EditProduct({ id, categories }) {
-  const result = useApi(`/seller/products/${id}`);
-  if (!result.data) return <LoadState {...result} />;
+  const result = useQuery({ queryKey: keys.seller.product(id), queryFn: get(`/seller/products/${id}`) });
+  if (!result.data) return <LoadState query={result} />;
   return <ProductForm product={result.data.product} categories={categories} />;
 }
 
 export default function SellerProductForm() {
   const { id } = useParams();
-  const categories = useApi('/categories');
-  if (!categories.data) return <LoadState {...categories} />;
+  const categories = useQuery(categoriesQuery);
+  if (!categories.data) return <LoadState query={categories} />;
   const options = flattenCategories(categories.data.categories);
   return id ? <EditProduct id={id} categories={options} /> : <ProductForm categories={options} />;
 }

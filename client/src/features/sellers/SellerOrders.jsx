@@ -1,11 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch } from '../../api/client.js';
+import { keys } from '../../api/keys.js';
+import { get } from '../../api/queryClient.js';
 import LoadState from '../../components/LoadState.jsx';
 import Pagination from '../../components/Pagination.jsx';
-import { useApi } from '../../hooks/useApi.js';
 import { formatPrice } from '../../utils/money.js';
 import styles from '../orders/orders.module.css';
 import { formatDate, statusLabel } from '../orders/status.js';
+import { useSellerChanged } from './useSellerChanged.js';
 
 const NEXT = {
   paid: { status: 'processing', label: 'Start processing' },
@@ -13,7 +16,8 @@ const NEXT = {
   shipped: { status: 'delivered', label: 'Mark delivered' },
 };
 
-function SellerOrder({ order, onChanged }) {
+function SellerOrder({ order }) {
+  const onChanged = useSellerChanged();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const next = NEXT[order.status];
@@ -73,23 +77,19 @@ function SellerOrder({ order, onChanged }) {
   );
 }
 
-export default function SellerOrders({ cursor, onPage, onChanged }) {
-  const result = useApi(`/seller/orders${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
-  if (!result.data) return <LoadState {...result} />;
+export default function SellerOrders({ cursor, onPage }) {
+  const result = useQuery({
+    queryKey: keys.seller.orders(cursor),
+    queryFn: get(`/seller/orders${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
+  });
+  if (!result.data) return <LoadState query={result} />;
   const { items, nextCursor } = result.data;
 
   return (
     <>
       {items.length === 0 && <p>No orders yet.</p>}
       {items.map((order) => (
-        <SellerOrder
-          key={order.id}
-          order={order}
-          onChanged={() => {
-            result.reload();
-            onChanged();
-          }}
-        />
+        <SellerOrder key={order.id} order={order} />
       ))}
       <Pagination cursor={cursor} nextCursor={nextCursor} onChange={onPage} />
     </>

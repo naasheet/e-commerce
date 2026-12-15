@@ -1,0 +1,17 @@
+.toaster {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  z-index: 10;
+  display: grid;
+  gap: 0.5rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+}
+
+.toast {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  color: #fff;
+  background: #1c1c28;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+}

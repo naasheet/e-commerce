@@ -1,17 +1,19 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { keys } from '../api/keys.js';
+import { get, productListQuery } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import Pagination from '../components/Pagination.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import { toApiQuery } from '../features/products/catalogParams.js';
-import { useApi } from '../hooks/useApi.js';
 
 export default function Store() {
   const { slug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const store = useApi(`/stores/${slug}`);
-  const products = useApi(`/products?${toApiQuery(searchParams, { seller: slug })}`);
+  const store = useQuery({ queryKey: keys.stores.detail(slug), queryFn: get(`/stores/${slug}`) });
+  const products = useQuery({ ...productListQuery(toApiQuery(searchParams, { seller: slug })), placeholderData: keepPreviousData });
 
-  if (!store.data) return <LoadState {...store} />;
+  if (!store.data) return <LoadState query={store} />;
   const { storeName, productCount, createdAt } = store.data.store;
 
   return (
@@ -21,7 +23,7 @@ export default function Store() {
         {productCount} products · Selling since{' '}
         {new Date(createdAt).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
       </p>
-      <LoadState {...products} />
+      <LoadState query={products} />
       {products.data && (
         <>
           <ProductGrid products={products.data.items} />

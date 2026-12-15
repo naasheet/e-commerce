@@ -1,6 +1,9 @@
-// One socket for the whole app, what the page wants to watch, and what the server last said.
+// One socket for the whole app and what the page wants to watch. Stock values live in the
+// query cache (keys.stock(id)); viewer counts stay here, as only the socket knows them.
 import { io } from 'socket.io-client';
 import { apiFetch } from '../../api/client.js';
+import { keys } from '../../api/keys.js';
+import { queryClient } from '../../api/queryClient.js';
 
 const MAX_WATCHED = 60;
 const HEARTBEAT_MS = 25_000; // the server counts a viewer seen in the last 60 s
@@ -10,16 +13,14 @@ export const socket = io({ autoConnect: false, withCredentials: true, transports
 
 const watchers = new Map(); // productId -> how many components want it
 const viewers = new Map(); // productId -> how many components show its product page
-const stock = new Map();
 const viewerCounts = new Map();
 const listeners = new Set();
-let version = 0;
+let socketDown = false; // true after a failed connect or a disconnect, until connected again
 let watched = new Set(); // what the server has been told
 let viewed = null;
 let timer = null;
 
 function changed() {
-  version += 1;
   for (const listener of listeners) listener();
 }
 
@@ -27,8 +28,7 @@ export const subscribe = (listener) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-export const getVersion = () => version;
-export const getStock = (productId) => stock.get(productId);
+export const isSocketDown = () => socketDown;
 export const getViewerCount = (productId) => viewerCounts.get(productId) ?? 0;
 
 /** Tells the server the difference between what it knows and what is wanted now. */
@@ -36,7 +36,9 @@ function sync() {
   timer = null;
   if (!socket.connected) return; // everything is sent again on connect
   const wanted = new Set([...watchers.keys()].slice(0, MAX_WATCHED));
-  const add = [...wanted].filter((id) => !watched.has(id));
+  // Also asks again for watched ids whose value was dropped from the cache (a card unmounted
+  // while the product page took over): the server answers every watch with current values.
+  const add = [...wanted].filter((id) => !watched.has(id) || queryClient.getQueryData(keys.stock(id)) === undefined);
   const drop = [...watched].filter((id) => !wanted.has(id));
   const send = (event, payload, undo) =>
     socket.emit(event, payload, (reply) => {
@@ -62,7 +64,7 @@ const scheduleSync = () => {
   timer ??= setTimeout(sync, 100);
 };
 
-function hold(map, ids, forget) {
+function hold(map, ids, forget = new Map()) {
   for (const id of ids) map.set(id, (map.get(id) ?? 0) + 1);
   scheduleSync();
   return () => {
@@ -78,34 +80,37 @@ function hold(map, ids, forget) {
   };
 }
 
-const fetchQueue = new Set();
-let fetchTimer = null;
+let batch = null; // productId -> { resolve, reject }
 
-async function fetchStock() {
-  fetchTimer = null;
-  const ids = [...fetchQueue];
-  fetchQueue.clear();
+async function fetchBatch() {
+  const waiting = batch;
+  batch = null;
+  const ids = [...waiting.keys()];
   for (let i = 0; i < ids.length; i += MAX_WATCHED) {
+    const chunk = ids.slice(i, i + MAX_WATCHED);
     try {
-      const { stock: rows } = await apiFetch(`/stock?ids=${ids.slice(i, i + MAX_WATCHED).join(',')}`);
-      for (const row of rows) if (watchers.has(row.productId)) stock.set(row.productId, row);
-      changed();
-    } catch {
-      // The socket sends current values too, once it is connected.
+      const { stock: rows } = await apiFetch(`/stock?ids=${chunk.join(',')}`);
+      const byId = new Map(rows.map((row) => [row.productId, row]));
+      for (const id of chunk) waiting.get(id).resolve(byId.get(id) ?? null);
+    } catch (error) {
+      for (const id of chunk) waiting.get(id).reject(error);
     }
   }
 }
 
-/** Reads stock over HTTP (product pages are cached without it), batching nearby calls. */
-export function refreshStock(ids) {
-  for (const id of ids) fetchQueue.add(id);
-  fetchTimer ??= setTimeout(fetchStock, 50);
+/**
+ * Stock over HTTP, for when the socket is down. Calls within 50 ms share one request.
+ * While the socket is up it sends the current values on watch, so no request is made.
+ */
+export function loadStock(productId) {
+  if (!batch) {
+    batch = new Map();
+    setTimeout(fetchBatch, 50);
+  }
+  return new Promise((resolve, reject) => batch.set(productId, { resolve, reject }));
 }
 
-export const watch = (ids) => {
-  refreshStock(ids.filter((id) => !stock.has(id)));
-  return hold(watchers, ids, stock);
-};
+export const watch = (ids) => hold(watchers, ids);
 export const view = (id) => hold(viewers, [id], viewerCounts);
 
 // Keeps this tab counted among the product's viewers.
@@ -114,18 +119,21 @@ setInterval(() => {
 }, HEARTBEAT_MS);
 
 socket.on('connect', () => {
+  socketDown = false;
   watched = new Set();
   viewed = null;
   sync();
 });
 socket.on('disconnect', () => {
+  socketDown = true;
   viewerCounts.clear();
   changed();
 });
-socket.on('stock:update', (update) => {
-  stock.set(update.productId, update);
+socket.on('connect_error', () => {
+  socketDown = true;
   changed();
 });
+socket.on('stock:update', (update) => queryClient.setQueryData(keys.stock(update.productId), update));
 socket.on('viewers:update', ({ productId, count }) => {
   viewerCounts.set(productId, count);
   changed();

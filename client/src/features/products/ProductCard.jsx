@@ -1,4 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { productQuery } from '../../api/queryClient.js';
 import { useLiveStock } from '../../hooks/useLiveStock.js';
 import { useOnScreen } from '../../hooks/useOnScreen.js';
 import Highlight from '../live/Highlight.jsx';
@@ -14,9 +17,19 @@ export default function ProductCard({ product: initial }) {
   const live = useLiveStock(visible ? [initial.id] : []);
   const product = mergeLive(initial, live[initial.id]);
 
+  // Fetch the product page before the click: after 100 ms of hover (not a mouse passing by), or on touch.
+  const queryClient = useQueryClient();
+  const hover = useRef(null);
+  const prefetch = () => queryClient.prefetchQuery(productQuery(initial.slug));
+  const prefetchProps = {
+    onMouseEnter: () => (hover.current = setTimeout(prefetch, 100)),
+    onMouseLeave: () => clearTimeout(hover.current),
+    onTouchStart: prefetch,
+  };
+
   return (
     <article className={styles.card} ref={ref}>
-      <Link to={`/products/${product.slug}`} className={styles.cardLink}>
+      <Link to={`/products/${product.slug}`} className={styles.cardLink} {...prefetchProps}>
         {product.image ? <img src={product.image} alt="" loading="lazy" /> : <div className={styles.noImage}>No image</div>}
         <h3>{product.title}</h3>
       </Link>

@@ -1,14 +1,16 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import { productListQuery } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import Pagination from '../components/Pagination.jsx';
 import Filters from '../features/products/Filters.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import { toApiQuery } from '../features/products/catalogParams.js';
-import { useApi } from '../hooks/useApi.js';
 
 export default function Products() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const results = useApi(`/products?${toApiQuery(searchParams)}`);
+  // The previous results stay on screen while the next ones load.
+  const results = useQuery({ ...productListQuery(toApiQuery(searchParams)), placeholderData: keepPreviousData });
   const q = searchParams.get('q');
 
   function goToPage(cursor) {
@@ -23,7 +25,7 @@ export default function Products() {
     <section>
       <h1>{q ? `Results for "${q}"` : 'All products'}</h1>
       <Filters searchParams={searchParams} onChange={setSearchParams} />
-      <LoadState {...results} />
+      <LoadState query={results} />
       {results.data && (
         <>
           {results.data.items.length ? <ProductGrid products={results.data.items} /> : <p>Nothing matches these filters.</p>}

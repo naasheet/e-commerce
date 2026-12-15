@@ -644,3 +644,61 @@ No loop ran a query per row in any of these; the extra queries were counts and p
 3. `redis-cli -n 0 ZRANGE v1:viewers:<productId> 0 -1 WITHSCORES` shows the viewers; the scores move every 25 s while the page is open.
 4. `docker compose stop api-2`: tabs on 4002 lose their connection (until Nginx fronts both in 9.6, reload them on 4001). Within 90 s the count drops by the viewers who did not come back.
 5. DevTools Network -> WS: one `socket.io/?EIO=4&transport=websocket` request, no `transport=polling`.
+
+## 9.5 - TanStack Query on the client
+
+### Built
+
+- `@tanstack/react-query` v5. `client/src/api/queryClient.js` holds the one `QueryClient`:
+  - Defaults (PERF client rule 2): 30 s stale and no refetch on focus for catalog data; categories 10 min; product detail 60 s; `cart`, `orders`, `seller` 0 s with refetch on focus; `auth` never stale; `stock` never stale with `gcTime: 0`.
+  - Retries only network and 5xx errors (twice), never 4xx.
+  - Query option helpers used by several screens: `categoriesQuery`, `productListQuery(apiQuery)`, `productQuery(slug)`, `orderQuery(id)`, and `get(path)`, a queryFn that passes React Query's `AbortSignal` to `apiFetch`.
+- `client/src/api/keys.js`: the query-key factory (`auth`, `categories`, `products.list/detail`, `flashSales.live`, `stores.detail`, `stock(id)`, `cart(userId)`, `orders.list/detail`, `seller.*`).
+- Every `useApi`/`useEffect` read is now `useQuery`, and `hooks/useApi.js` is gone. `LoadState` takes `query={result}`.
+  - Auth is a query too (`keys.auth`); `useAuth()` keeps its API.
+  - Login, logout and session expiry drop the cart, orders and seller queries, so the next person never sees them.
+- Cart (`context/CartContext.jsx`):
+  - The context holds only UI state (items that could not be merged at login). `useCart()` reads the cart from the query cache, with the same API as before.
+  - Writes are `useMutation` with `scope: { id: 'cart' }`, so they run one at a time.
+  - Each write updates the cache at once (`features/cart/optimistic.js`, the same totals rule as the server). An answer is applied only when no newer write is pending. A refused write rolls back, shows a toast with the server's reason and refetches the cart.
+  - Guest carts work the same way (local storage + `/cart/preview`).
+- `components/Toaster.jsx`: `toast(message)` from anywhere; at most 3 at a time, 5 s each, `role="alert"`.
+- Live stock: `stock:update` from the socket writes `keys.stock(id)` with `setQueryData`; `useLiveStock` reads it with `useQueries`.
+  - HTTP `/stock?ids=` (batched over 50 ms, 60 ids a request) runs only while the socket is down. When the socket is up, the watch reply carries the current values, so the listing makes no stock request.
+  - An entry is dropped when no card shows it. If a product is still watched but its entry was dropped (card → product page), the watch is sent again and the server re-sends the value.
+- Search box: results follow typing 250 ms after it pauses (2+ characters away from `/products`). While on `/products` each search replaces the history entry. Enter searches at once. A superseded list request is aborted through the query's `AbortSignal`.
+- Prefetch: hovering a product card for 100 ms, or touching it, prefetches `products.detail(slug)`.
+- Route-level code splitting: every page is `React.lazy` (Suspense in `Layout`). Seller pages and their `features/sellers` code, and Admin, are separate chunks.
+- Seller dashboard writes call `useSellerChanged()`, which invalidates `['seller']` and `['products']`. Placing an order invalidates `['orders']`.
+- `npm test` also runs the client's unit test (`node --test` on `optimistic.test.js`).
+
+Not changed:
+- Checkout still calls `POST /checkout/start` from an effect. It is a write that places a hold, not a read, so it must not be cached or retried like a query.
+- `SocketContext` still calls `/auth/me` once when the socket reports a guest session for a signed-in tab, to refresh the cookie.
+
+### Endpoints, events, env
+
+- No new endpoints, socket events, migrations or env vars. New package: `@tanstack/react-query` (client).
+
+### Measured (production build, `vite preview` + API)
+
+| Scenario | API calls |
+|---|---|
+| Listing, fresh load, signed in | 4: `auth/me`, `categories`, `products`, `cart` |
+| Listing, fresh load, guest | 4: `auth/me`, `auth/refresh` (401), `categories`, `products` (+ `cart/preview` if the guest cart has items) |
+| Hover a card, then open it | 1 prefetch, then 0 on the product page |
+| Back to the listing | 0 |
+| Add to cart, server held 1.5 s | badge 0 → 1 within 200 ms |
+| Add to cart, forced 500 | badge 1 → 2 → 1, toast with the server's message |
+
+Development mode shows some calls twice: React StrictMode mounts twice, and a query whose request was aborted on the first unmount runs again.
+
+### How to test by hand
+
+1. `npm run build && npm run preview -w client -- --port 5173` with the API running (or `npm run dev` and expect the StrictMode doubles). DevTools → Network, filter `/api/`.
+2. Open `/products`: at most 4 calls. Open a product, press Back: no new `products` or `categories` call within 30 s.
+3. Hover a product card: one `GET /api/products/<slug>` after 100 ms. Clicking it then makes no request for the product.
+4. Type in the search box on `/products`: one request 250 ms after you stop. Keep typing while one is in flight: the older one shows as cancelled.
+5. Add to cart: the badge changes at once. DevTools → Network → right-click `cart/items` → Block request URL, add again: the badge goes back and a toast explains.
+6. Load `/products` as a shopper: no `Seller-*.js` chunk is fetched.
+7. `npm test`: 85 server + 3 client pass.

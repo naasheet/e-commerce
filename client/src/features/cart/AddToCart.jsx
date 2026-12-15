@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useCart } from '../../context/CartContext.jsx';
 import { MAX_QTY } from './guestCart.js';
-import { describeError } from './messages.js';
 import styles from './cart.module.css';
 
 export default function AddToCart({ product, onAdded }) {
@@ -20,12 +19,12 @@ export default function AddToCart({ product, onAdded }) {
     setPending(true);
     setResult(null);
     try {
-      await add(product.id, qty);
+      await add(product.id, qty, product); // the badge changes before this resolves
       const held = user && product.flashSale;
       setResult({ ok: true, text: held ? 'Added and reserved for you.' : 'Added to cart.' });
       onAdded?.();
-    } catch (error) {
-      setResult({ ok: false, text: describeError(error) });
+    } catch {
+      // Rolled back, and a toast says why.
     } finally {
       setPending(false);
     }

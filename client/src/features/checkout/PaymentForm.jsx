@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client.js';
+import { keys } from '../../api/keys.js';
 import styles from '../../components/Form.module.css';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useCart } from '../../context/CartContext.jsx';
@@ -16,6 +18,7 @@ const START_AGAIN = ['ORDER_CANCELLED', 'RESERVATION_REQUIRED'];
 export default function PaymentForm({ totalPaise, onPaying }) {
   const { user } = useAuth();
   const { reload } = useCart();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   // The same key is sent again on a retry, so a retry cannot create a second order.
   const key = useRef(crypto.randomUUID());
@@ -48,6 +51,7 @@ export default function PaymentForm({ totalPaise, onPaying }) {
         }
       }
       await reload();
+      queryClient.invalidateQueries({ queryKey: keys.orders.all });
       navigate(`/orders/${order.orderId}/success`);
     } catch (error) {
       onPaying(false);

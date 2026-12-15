@@ -1,14 +1,15 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
+import { orderQuery } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import styles from '../features/orders/orders.module.css';
 import { formatDate, statusLabel } from '../features/orders/status.js';
-import { useApi } from '../hooks/useApi.js';
 import { formatPrice } from '../utils/money.js';
 
 export default function OrderDetail() {
   const { id } = useParams();
-  const result = useApi(`/orders/${id}`);
-  if (!result.data) return <LoadState {...result} />;
+  const result = useQuery(orderQuery(id));
+  if (!result.data) return <LoadState query={result} />;
   const { order } = result.data;
   const address = order.shippingAddress;
 

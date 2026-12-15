@@ -1,4 +1,5 @@
-import { useApi } from '../../hooks/useApi.js';
+import { useQuery } from '@tanstack/react-query';
+import { categoriesQuery } from '../../api/queryClient.js';
 import { flattenCategories } from './catalogParams.js';
 import styles from './products.module.css';
 
@@ -6,7 +7,7 @@ const FIELDS = ['category', 'min_price', 'max_price', 'in_stock', 'sort'];
 
 /** The URL is the only state: the form is rebuilt from it and writes back to it. */
 export default function Filters({ searchParams, onChange }) {
-  const { data } = useApi('/categories');
+  const { data } = useQuery(categoriesQuery);
   const categories = flattenCategories(data?.categories);
 
   function apply(event) {

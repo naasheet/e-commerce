@@ -1,13 +1,14 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { categoriesQuery, productListQuery } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import FlashStrip from '../features/products/FlashStrip.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import styles from '../features/products/products.module.css';
-import { useApi } from '../hooks/useApi.js';
 
 export default function Home() {
-  const categories = useApi('/categories');
-  const newest = useApi('/products?sort=newest');
+  const categories = useQuery(categoriesQuery);
+  const newest = useQuery(productListQuery('sort=newest'));
   // Departments (categories with children) are the featured ones.
   const featured = categories.data?.categories.filter((c) => c.children.length > 0) ?? [];
 
@@ -28,7 +29,7 @@ export default function Home() {
       <FlashStrip />
       <section>
         <h2>Newest arrivals</h2>
-        <LoadState {...newest} />
+        <LoadState query={newest} />
         {newest.data && <ProductGrid products={newest.data.items.slice(0, 12)} />}
         <p>
           <Link to="/products">See all products</Link>

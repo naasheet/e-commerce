@@ -1,11 +1,13 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../api/client.js';
+import { keys } from '../api/keys.js';
+import { get } from '../api/queryClient.js';
 import styles from '../components/Form.module.css';
 import FormField from '../components/FormField.jsx';
 import LoadState from '../components/LoadState.jsx';
 import Placeholder from '../components/Placeholder.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { validateApplication } from '../features/sellers/validation.js';
-import { useApi } from '../hooks/useApi.js';
 import { useForm } from '../hooks/useForm.js';
 
 function ApplicationForm({ onApplied }) {
@@ -37,8 +39,9 @@ function ApplicationForm({ onApplied }) {
 
 export default function BecomeSeller() {
   const { user } = useAuth();
-  const application = useApi('/sellers/me');
-  if (!application.data) return <LoadState {...application} />;
+  const queryClient = useQueryClient();
+  const application = useQuery({ queryKey: keys.seller.application, queryFn: get('/sellers/me') });
+  if (!application.data) return <LoadState query={application} />;
   const { seller } = application.data;
 
   if (seller?.status === 'pending') {
@@ -55,5 +58,5 @@ export default function BecomeSeller() {
   if (user.role !== 'customer') {
     return <Placeholder title="Become a seller">Only customer accounts can apply.</Placeholder>;
   }
-  return <ApplicationForm onApplied={application.reload} />;
+  return <ApplicationForm onApplied={() => queryClient.invalidateQueries({ queryKey: keys.seller.application })} />;
 }

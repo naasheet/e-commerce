@@ -1,17 +1,19 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { keys } from '../api/keys.js';
+import { productQuery } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import AddToCart from '../features/cart/AddToCart.jsx';
 import Highlight from '../features/live/Highlight.jsx';
 import SaleBar from '../features/live/SaleBar.jsx';
 import liveStyles from '../features/live/live.module.css';
-import { mergeLive, refreshStock } from '../features/live/liveStore.js';
+import { mergeLive } from '../features/live/liveStore.js';
 import FlashCountdown from '../features/products/FlashCountdown.jsx';
 import Price from '../features/products/Price.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
 import StockBadge from '../features/products/StockBadge.jsx';
 import styles from '../features/products/products.module.css';
-import { useApi } from '../hooks/useApi.js';
 import { useLiveStock } from '../hooks/useLiveStock.js';
 import { useViewers } from '../hooks/useViewers.js';
 
@@ -36,11 +38,12 @@ function Gallery({ images, title }) {
 
 export default function Product() {
   const { slug } = useParams();
-  const result = useApi(`/products/${slug}`);
+  const queryClient = useQueryClient();
+  const result = useQuery(productQuery(slug));
   const productId = result.data?.product.id;
   const live = useLiveStock(productId ? [productId] : []);
   const others = useViewers(productId) - 1;
-  if (!result.data) return <LoadState {...result} />;
+  if (!result.data) return <LoadState query={result} />;
   const { related } = result.data;
   const product = mergeLive(result.data.product, live[productId]);
 
@@ -81,8 +84,12 @@ export default function Product() {
           <p>
             Sold by <Link to={`/stores/${product.storeSlug}`}>{product.storeName}</Link>
           </p>
-          {/* Adding to the cart changes what is available; the socket says so too, this is just sooner. */}
-          <AddToCart key={product.id} product={product} onAdded={() => refreshStock([product.id])} />
+          {/* The socket announces the new stock; this refetches it only if the socket is down. */}
+          <AddToCart
+            key={product.id}
+            product={product}
+            onAdded={() => queryClient.invalidateQueries({ queryKey: keys.stock(product.id) })}
+          />
           <p className={styles.description}>{product.description}</p>
         </div>
       </div>

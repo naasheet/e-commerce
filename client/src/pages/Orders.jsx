@@ -1,16 +1,21 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
+import { keys } from '../api/keys.js';
+import { get } from '../api/queryClient.js';
 import LoadState from '../components/LoadState.jsx';
 import Pagination from '../components/Pagination.jsx';
 import styles from '../features/orders/orders.module.css';
 import { formatDate, statusLabel } from '../features/orders/status.js';
-import { useApi } from '../hooks/useApi.js';
 import { formatPrice } from '../utils/money.js';
 
 export default function Orders() {
   const [searchParams, setSearchParams] = useSearchParams();
   const cursor = searchParams.get('cursor');
-  const result = useApi(`/orders${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
-  if (!result.data) return <LoadState {...result} />;
+  const result = useQuery({
+    queryKey: keys.orders.list(cursor),
+    queryFn: get(`/orders${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
+  });
+  if (!result.data) return <LoadState query={result} />;
   const { items, nextCursor } = result.data;
 
   return (
