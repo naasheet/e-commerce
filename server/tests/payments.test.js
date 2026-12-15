@@ -72,7 +72,8 @@ async function signIn(role = 'customer') {
         body: body && JSON.stringify(body),
       });
       const text = await response.text();
-      return { status: response.status, body: text ? JSON.parse(text) : null };
+      const sql = Number(response.headers.get('x-sql-queries'));
+      return { status: response.status, body: text ? JSON.parse(text) : null, sql };
     },
   };
 }
@@ -367,8 +368,14 @@ describe('fulfilment', () => {
     await move(stores[1], theirs, { status: 'processing' });
     assert.equal(await status(order), 'processing');
 
-    const detail = (await order.buyer.send('GET', `/orders/${order.orderId}`)).body.order;
+    const response = await order.buyer.send('GET', `/orders/${order.orderId}`);
+    assert.ok(response.sql <= 2, `order page took ${response.sql} queries`);
+    const detail = response.body.order;
     assert.equal(detail.packages.length, 2);
+    assert.ok(detail.packages.every((p) => p.items.length === 1 && p.items[0].sellerId === p.sellerId));
+    assert.ok(detail.events.length > 0 && detail.payment.status === 'captured');
+    const list = await order.buyer.send('GET', '/orders');
+    assert.ok(list.sql <= 2 && list.body.items.some((o) => o.id === order.orderId));
     assert.ok(detail.packages.some((p) => p.trackingNumber === 'TRK123'));
     assert.deepEqual((await stores[1].send('GET', '/seller/earnings')).body.commissionPaise % 1, 0);
     assert.ok((await auditActions(mine.id)).includes('seller_order.status_change'));

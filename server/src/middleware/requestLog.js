@@ -9,7 +9,7 @@ const EXPOSE = env.NODE_ENV !== 'production';
  * x-sql-queries; in development every request is logged with it.
  */
 export function requestLog(req, res, next) {
-  const stats = { sql: 0 };
+  const stats = { sql: 0, id: req.id };
   const started = process.hrtime.bigint();
   if (EXPOSE) {
     const writeHead = res.writeHead;

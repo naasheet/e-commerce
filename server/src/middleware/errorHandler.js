@@ -22,5 +22,7 @@ export function errorHandler(error, req, res, next) {
   const { status, code, message, details } = describe(error);
   if (status >= 500) console.error(`[${req.id}]`, error);
   if (res.headersSent) return next(error);
+  // A public route's cache header must not keep an error in browsers or Nginx.
+  res.set('Cache-Control', 'private, no-store');
   res.status(status).json({ error: { code, message, ...(details && { details }) } });
 }

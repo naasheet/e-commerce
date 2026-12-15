@@ -73,10 +73,10 @@ function SellerOrder({ order, onChanged }) {
   );
 }
 
-export default function SellerOrders({ page, onPage, onChanged }) {
-  const result = useApi(`/seller/orders?page=${page}`);
+export default function SellerOrders({ cursor, onPage, onChanged }) {
+  const result = useApi(`/seller/orders${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
   if (!result.data) return <LoadState {...result} />;
-  const { items, totalPages } = result.data;
+  const { items, nextCursor } = result.data;
 
   return (
     <>
@@ -91,7 +91,7 @@ export default function SellerOrders({ page, onPage, onChanged }) {
           }}
         />
       ))}
-      <Pagination page={result.data.page} totalPages={totalPages} onChange={onPage} />
+      <Pagination cursor={cursor} nextCursor={nextCursor} onChange={onPage} />
     </>
   );
 }

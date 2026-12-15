@@ -552,3 +552,56 @@ The starting point for chunk 9 on:
 3. `docker compose stop redis`: product pages and listings still load, in a few ms. Start it again and caching resumes.
 4. As admin, `GET /api/admin/cache-stats` shows hits and misses per prefix.
 5. `npm test`: 81 pass.
+
+## 9.3 - HTTP caching, shared rate limits, DB tuning
+
+### Built
+
+- `middleware/cacheControl.js`:
+  - `noStore` is the default for all of `/api`. Error responses always get `private, no-store`, so an error on a public route is never cached.
+  - `cachePublic(30, 60)` (`public, max-age=30, stale-while-revalidate=60`) is on the routers that read nothing about the caller: products (listing and detail), categories, stores, flash sales.
+  - Express's weak ETag answers `If-None-Match` with 304.
+- `compression` for responses over 1 KB. `COMPRESSION=false` turns it off behind Nginx.
+- Login and register limits (10 per 15 min per IP, as before) now count in Redis via `rate-limit-redis`, under `v1:[ns:]rl:login:` and `rl:register:`. Every API instance shares the counts, and a restart keeps them. If Redis is down the limit is skipped (`passOnStoreError`) rather than blocking logins.
+- `pg` pool:
+  - `max` from `PG_POOL_MAX` (default 20), `statement_timeout` 5 s, `idle_in_transaction_session_timeout` 10 s, `application_name=marketplace-api`.
+  - `migrate` sets both timeouts to 0 for its own session.
+- Slow-query log: every query (pooled or in a transaction) is timed in the same patch as the SQL counter. Over 200 ms it logs `[<request id>] slow query 312ms: <query name or SQL, one line, 160 chars>`, never parameter values.
+- Keyset pagination (`utils/pagination.js`):
+  - Every list takes `?cursor=` and answers `{ items, nextCursor }`, with no `page`, `total` or `totalPages`.
+  - The cursor is the last row's sort values (base64url JSON). The query is `WHERE (sort cols) < (cursor) ORDER BY ... LIMIT n+1`.
+  - A cursor from another sort order, or a malformed one, gives 400 `INVALID_CURSOR`.
+  - Client: Pagination is "First page" plus "Next", with Back being the browser's back. The "N products" count is gone from the listing.
+
+### Queries fixed (`x-sql-queries`, cold cache)
+
+| Endpoint | Before | After | Change |
+|---|---|---|---|
+| `GET /api/products` (listing/search) | 2 | 1 | count(*) + OFFSET page → one keyset query |
+| `GET /api/orders/:id` | 5 | 1 | order, items, packages, events, payments → one query with json_agg subqueries |
+| `GET /api/orders` | 2 | 1 | count + OFFSET → keyset |
+| `GET /api/seller/orders` | 2 | 1 | count + OFFSET → keyset (items already aggregated) |
+| `GET /api/seller/products` | 2 | 1 | count + OFFSET → keyset |
+| `GET /api/admin/sellers` | 2 | 1 | count + OFFSET → keyset |
+| `GET /api/products/:slug` | 3 | 3 | no N+1: product, related, bought-last-hour (0 when cached) |
+| `GET /api/cart` | 3 | 3 | no N+1: items, products (one `= ANY`), holds |
+
+No loop ran a query per row in any of these; the extra queries were counts and per-section reads.
+
+### Endpoints and env
+
+- Changed: the list endpoints above take `cursor` instead of `page`.
+- New env vars: `PG_POOL_MAX`, `COMPRESSION`.
+- New packages: `compression`, `rate-limit-redis` (both on the CLAUDE.md helper list).
+- No migrations, socket events or jobs.
+
+### How to test by hand
+
+1. Product headers and revalidation:
+   - `curl -I localhost:4000/api/products/<slug>` shows `Cache-Control: public, max-age=30, stale-while-revalidate=60` and an `ETag`.
+   - The same request with `-H 'If-None-Match: <etag>'` returns `304 Not Modified`.
+   - `curl -I localhost:4000/api/cart` shows `Cache-Control: private, no-store`.
+2. Rate limit across a restart: POST a wrong login 11 times and the 11th is 429. Restart the API and the next attempt is still 429. `redis-cli --scan --pattern 'v1:rl:*'` shows the counter.
+3. Timeouts: in psql as the app, `SELECT pg_sleep(6)` through the API pool is cancelled after 5 s. Anything over 200 ms appears as a `slow query` line.
+4. Paging: on `/products`, Next moves through pages with no repeats, and the browser's Back returns to the previous page.
+5. `npm test`: 83 pass.

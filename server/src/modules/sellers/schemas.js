@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { pageSchema } from '../../utils/pagination.js';
+import { cursorSchema } from '../../utils/pagination.js';
 
 export const applySchema = z.strictObject({
   storeName: z.string().trim().min(3, 'must be at least 3 characters').max(60),
@@ -16,7 +16,7 @@ export const applySchema = z.strictObject({
 
 export const listSellersQuery = z.object({
   status: z.enum(['pending', 'approved', 'suspended']).optional(),
-  page: pageSchema,
+  cursor: cursorSchema,
 });
 
 export const sellerIdParams = z.object({ id: z.uuid('must be a seller id') });

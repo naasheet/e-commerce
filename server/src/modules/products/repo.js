@@ -1,3 +1,5 @@
+import { cursorValues, keysetPage } from '../../utils/pagination.js';
+
 // Seller side: the seller's own rows in any status.
 
 const COLUMNS = `id, seller_id, category_id AS "categoryId", title, slug, description,
@@ -21,15 +23,17 @@ export async function findById(db, id, { lock = false } = {}) {
   return rows[0];
 }
 
-export async function listBySeller(db, { sellerId, status, limit, offset }) {
-  const params = [sellerId, status ?? null];
-  const where = 'WHERE seller_id = $1 AND ($2::product_status IS NULL OR status = $2)';
-  const count = await db.query(`SELECT count(*) AS total FROM products ${where}`, params);
+/** Newest first; continues after a [created_at, id] cursor. */
+export async function listBySeller(db, { sellerId, status, limit, cursor }) {
+  const [createdAt = null, id = null] = cursorValues(cursor, 2);
   const { rows } = await db.query(
-    `SELECT ${COLUMNS} FROM products ${where} ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
-    [...params, limit, offset],
+    `SELECT ${COLUMNS}, json_build_array(created_at::text, id) AS _cursor FROM products
+      WHERE seller_id = $1 AND ($2::product_status IS NULL OR status = $2)
+        AND ($3::timestamptz IS NULL OR (created_at, id) < ($3, $4::uuid))
+      ORDER BY created_at DESC, id DESC LIMIT $5`,
+    [sellerId, status ?? null, createdAt, id, limit + 1],
   );
-  return { rows, total: count.rows[0].total };
+  return keysetPage(rows, limit);
 }
 
 /** Returns undefined when the slug is taken. */

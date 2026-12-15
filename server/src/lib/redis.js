@@ -1,6 +1,9 @@
 import Redis from 'ioredis';
 import { env } from '../config/env.js';
 
+/** Every key this app writes starts with this, so databases sharing one Redis stay apart. */
+export const KEY_PREFIX = `v1:${env.CACHE_NAMESPACE ? `${env.CACHE_NAMESPACE}:` : ''}`;
+
 const options = {
   // Connects on first use, so scripts and tests that never touch Redis never open a socket.
   lazyConnect: true,

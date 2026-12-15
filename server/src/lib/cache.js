@@ -3,10 +3,8 @@
 // Tags are version stamps folded into the key, so bumping a tag orphans every key built on it.
 // Redis trouble never fails a request: the loader is called instead.
 import { randomUUID } from 'node:crypto';
-import { env } from '../config/env.js';
-import { redis } from './redis.js';
+import { KEY_PREFIX as PREFIX, redis } from './redis.js';
 
-const PREFIX = `v1:${env.CACHE_NAMESPACE ? `${env.CACHE_NAMESPACE}:` : ''}`;
 const STATS_KEY = `${PREFIX}stats`;
 const LOCK_MS = 5000;
 const WAIT_MS = 200;

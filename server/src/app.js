@@ -1,8 +1,10 @@
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
+import { cachePublic, noStore } from './middleware/cacheControl.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
 import { requestLog } from './middleware/requestLog.js';
@@ -31,7 +33,9 @@ export function createApp({ authRateLimit } = {}) {
   app.use(requestLog);
   app.use(helmet());
   app.use(cors({ origin: env.CLIENT_URL, credentials: true, exposedHeaders: ['x-request-id'] }));
+  if (env.COMPRESSION) app.use(compression({ threshold: 1024 }));
   app.use(cookieParser());
+  app.use('/api', noStore);
   // The Razorpay webhook needs the raw body, so it is mounted above the JSON parser.
   app.post('/api/payments/webhook', webhookRoute);
   app.use(express.json({ limit: '100kb' }));
@@ -44,10 +48,11 @@ export function createApp({ authRateLimit } = {}) {
   app.use('/api/admin/sellers', adminSellerRoutes);
   app.use('/api/sellers', sellerApplicationRoutes);
   app.use('/api/seller', sellerDashboardRoutes);
-  app.use('/api/products', catalogRoutes);
-  app.use('/api/categories', categoryRoutes);
-  app.use('/api/stores', storeRoutes);
-  app.use('/api/flash-sales', flashSaleRoutes);
+  // Public catalog reads (GET only; the routers have no writes).
+  app.use('/api/products', cachePublic(), catalogRoutes);
+  app.use('/api/categories', cachePublic(), categoryRoutes);
+  app.use('/api/stores', cachePublic(), storeRoutes);
+  app.use('/api/flash-sales', cachePublic(), flashSaleRoutes);
   app.use('/api/admin/flash-sales', adminFlashSaleRoutes);
   app.use('/api/cart', cartRoutes);
   app.use('/api/checkout', checkoutRoutes);

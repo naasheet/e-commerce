@@ -37,6 +37,9 @@ export async function migrate({ log = console.log } = {}) {
   const migrations = await loadMigrations();
   const client = await pool.connect();
   try {
+    // A migration may build an index for minutes, and waiting for the lock is not a stuck query.
+    await client.query('SET statement_timeout = 0');
+    await client.query('SET idle_in_transaction_session_timeout = 0');
     await client.query('SELECT pg_advisory_lock(hashtext($1))', [LOCK_KEY]);
     await client.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (

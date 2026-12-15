@@ -1,6 +1,7 @@
 // Read side of the storefront. Every query goes through VISIBLE, which is what hides
 // drafts, archived products and the products of sellers who are not approved.
 
+import { cursorValues, keysetPage } from '../../utils/pagination.js';
 import { searchVariants } from './searchTerms.js';
 
 const VISIBLE = `
@@ -28,13 +29,22 @@ const CARD = `
     'id', fs.id, 'salePricePaise', fs.sale_price_paise, 'saleQty', fs.sale_qty,
     'perUserLimit', fs.per_user_limit, 'endsAt', fs.ends_at) END AS "flashSale"`;
 
-const ORDER_BY = {
-  price_asc: `${EFFECTIVE_PRICE} ASC`,
-  price_desc: `${EFFECTIVE_PRICE} DESC`,
-  newest: 'p.created_at DESC',
+/**
+ * Sort columns per sort order, all in one direction so a row comparison continues after a cursor.
+ * The id breaks ties. casts turn the cursor's text back into each column's type.
+ */
+const SORTS = {
+  newest: { columns: ['p.created_at', 'p.id'], casts: ['timestamptz', 'uuid'], desc: true },
+  price_asc: { columns: [EFFECTIVE_PRICE, 'p.id'], casts: ['bigint', 'uuid'], desc: false },
+  price_desc: { columns: [EFFECTIVE_PRICE, 'p.id'], casts: ['bigint', 'uuid'], desc: true },
 };
+const relevance = (tsQuery) => ({
+  columns: [`ts_rank_cd(p.search_vector, ${tsQuery})`, 'p.created_at', 'p.id'],
+  casts: ['real', 'timestamptz', 'uuid'],
+  desc: true,
+});
 
-export async function search(db, filters, { limit, offset }) {
+export async function search(db, filters, { limit, cursor }) {
   const params = [];
   const param = (value) => `$${params.push(value)}`;
   const where = ["p.status = 'active'"];
@@ -59,22 +69,24 @@ export async function search(db, filters, { limit, offset }) {
   if (filters.max_price !== undefined) where.push(`${EFFECTIVE_PRICE} <= ${param(filters.max_price)}`);
   if (filters.in_stock === 'true') where.push('p.stock_on_hand > p.stock_reserved');
 
-  const body = `${VISIBLE} WHERE ${where.join(' AND ')}`;
-  const count = await db.query(`SELECT count(*) AS total ${body}`, params);
-
   // Relevance needs a search term; without one it falls back to newest.
-  const sort = filters.sort ?? (tsQuery ? 'relevance' : 'newest');
-  const order =
-    sort === 'relevance' && tsQuery
-      ? `ts_rank_cd(p.search_vector, ${tsQuery}) DESC, p.created_at DESC`
-      : (ORDER_BY[sort] ?? ORDER_BY.newest);
+  const name = filters.sort ?? (tsQuery ? 'relevance' : 'newest');
+  const sort = name === 'relevance' ? (tsQuery ? relevance(tsQuery) : SORTS.newest) : SORTS[name];
+  const after = cursorValues(cursor, sort.columns.length);
+  if (after.length) {
+    const values = after.map((value, i) => `${param(value)}::${sort.casts[i]}`);
+    where.push(`(${sort.columns.join(', ')}) ${sort.desc ? '<' : '>'} (${values.join(', ')})`);
+  }
+  const direction = sort.desc ? 'DESC' : 'ASC';
 
   const { rows } = await db.query(
-    // The id tiebreaker keeps pages stable when sort values are equal.
-    `SELECT ${CARD} ${body} ORDER BY ${order}, p.id LIMIT ${param(limit)} OFFSET ${param(offset)}`,
+    `SELECT ${CARD}, json_build_array(${sort.columns.map((c) => `(${c})::text`).join(', ')}) AS _cursor
+       ${VISIBLE} WHERE ${where.join(' AND ')}
+      ORDER BY ${sort.columns.map((c) => `${c} ${direction}`).join(', ')}
+      LIMIT ${param(limit + 1)}`,
     params,
   );
-  return { rows, total: count.rows[0].total };
+  return keysetPage(rows, limit);
 }
 
 export async function findBySlug(db, slug) {

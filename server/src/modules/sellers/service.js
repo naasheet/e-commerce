@@ -1,7 +1,7 @@
 import { afterCommit, pool, withTransaction } from '../../db/pool.js';
 import { getOrSet, invalidateTags } from '../../lib/cache.js';
 import { AppError } from '../../utils/AppError.js';
-import { paginate } from '../../utils/pagination.js';
+import { withCursorErrors } from '../../utils/pagination.js';
 import { insertWithUniqueSlug } from '../../utils/slug.js';
 import { logAudit } from '../audit/service.js';
 import * as userRepo from '../users/repo.js';
@@ -30,14 +30,8 @@ export async function apply({ actor, input, req }) {
 
 export const getOwnApplication = async (userId) => (await repo.findByUserId(pool, userId)) ?? null;
 
-export async function listSellers({ status, page }) {
-  const { rows, total } = await repo.list(pool, {
-    status,
-    limit: ADMIN_PAGE_SIZE,
-    offset: (page - 1) * ADMIN_PAGE_SIZE,
-  });
-  return paginate(rows, total, page, ADMIN_PAGE_SIZE);
-}
+export const listSellers = ({ status, cursor }) =>
+  withCursorErrors(() => repo.list(pool, { status, limit: ADMIN_PAGE_SIZE, cursor }));
 
 /** Runs an admin decision with the seller row locked, allowed only from the given states. */
 function decide(sellerId, allowedStatuses, work) {

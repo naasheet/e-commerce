@@ -1,3 +1,5 @@
+import { cursorValues, keysetPage } from '../../utils/pagination.js';
+
 const COLUMNS = `o.id, o.user_id AS "userId", o.status, o.total_paise AS "totalPaise",
   o.shipping_address AS "shippingAddress", o.created_at AS "createdAt"`;
 
@@ -96,22 +98,44 @@ export async function listPackages(db, orderId) {
   return rows;
 }
 
-export async function listEvents(db, orderId) {
+/** The order page in one query: lines, packages, history and payments as JSON. */
+export async function findDetail(db, id) {
   const { rows } = await db.query(
-    `SELECT status, note, created_at AS "createdAt" FROM order_events WHERE order_id = $1 ORDER BY created_at, id`,
-    [orderId],
+    `SELECT ${COLUMNS},
+       COALESCE((SELECT json_agg(json_build_object(
+           'productId', oi.product_id, 'sellerId', oi.seller_id, 'qty', oi.qty,
+           'unitPricePaise', oi.unit_price_paise, 'flashSaleId', oi.flash_sale_id,
+           'title', p.title, 'slug', p.slug, 'image', p.images ->> 0) ORDER BY p.title, oi.id)
+         FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = o.id), '[]') AS items,
+       COALESCE((SELECT json_agg(json_build_object(
+           'id', so.id, 'sellerId', so.seller_id, 'storeName', s.store_name, 'storeSlug', s.slug,
+           'subtotalPaise', so.subtotal_paise, 'status', so.status, 'trackingNumber', so.tracking_number)
+           ORDER BY s.store_name)
+         FROM seller_orders so JOIN sellers s ON s.id = so.seller_id WHERE so.order_id = o.id), '[]') AS packages,
+       COALESCE((SELECT json_agg(json_build_object('status', e.status, 'note', e.note, 'createdAt', e.created_at)
+           ORDER BY e.created_at, e.id)
+         FROM order_events e WHERE e.order_id = o.id), '[]') AS events,
+       COALESCE((SELECT json_agg(json_build_object('status', py.status, 'refundedPaise', py.refunded_paise)
+           ORDER BY py.created_at, py.id)
+         FROM payments py WHERE py.order_id = o.id), '[]') AS payments
+       FROM orders o WHERE o.id = $1`,
+    [id],
   );
-  return rows;
+  return rows[0];
 }
 
-export async function listByUser(db, { userId, limit, offset }) {
-  const count = await db.query('SELECT count(*) AS total FROM orders WHERE user_id = $1', [userId]);
+/** Newest first; continues after a [created_at, id] cursor. */
+export async function listByUser(db, { userId, limit, cursor }) {
+  const [createdAt = null, id = null] = cursorValues(cursor, 2);
   const { rows } = await db.query(
-    `SELECT ${COLUMNS}, (SELECT COALESCE(sum(qty), 0)::int FROM order_items WHERE order_id = o.id) AS "itemCount"
-       FROM orders o WHERE o.user_id = $1 ORDER BY o.created_at DESC, o.id LIMIT $2 OFFSET $3`,
-    [userId, limit, offset],
+    `SELECT ${COLUMNS}, (SELECT COALESCE(sum(qty), 0)::int FROM order_items WHERE order_id = o.id) AS "itemCount",
+            json_build_array(o.created_at::text, o.id) AS _cursor
+       FROM orders o
+      WHERE o.user_id = $1 AND ($2::timestamptz IS NULL OR (o.created_at, o.id) < ($2, $3::uuid))
+      ORDER BY o.created_at DESC, o.id DESC LIMIT $4`,
+    [userId, createdAt, id, limit + 1],
   );
-  return { rows, total: count.rows[0].total };
+  return keysetPage(rows, limit);
 }
 
 // Seller side. Orders that were never paid for are not shown.
@@ -119,22 +143,22 @@ export async function listByUser(db, { userId, limit, offset }) {
 const SELLER_VISIBLE = `so.seller_id = $1 AND so.status <> 'pending_payment'
   AND NOT (so.status = 'cancelled')`;
 
-export async function listForSeller(db, { sellerId, limit, offset }) {
-  const count = await db.query(`SELECT count(*) AS total FROM seller_orders so WHERE ${SELLER_VISIBLE}`, [sellerId]);
+export async function listForSeller(db, { sellerId, limit, cursor }) {
+  const [createdAt = null, id = null] = cursorValues(cursor, 2);
   const { rows } = await db.query(
     `SELECT so.id, so.order_id AS "orderId", so.status, so.tracking_number AS "trackingNumber",
             so.subtotal_paise AS "subtotalPaise", so.commission_paise AS "commissionPaise",
             so.payout_paise AS "payoutPaise", o.created_at AS "createdAt",
-            o.shipping_address AS "shippingAddress",
+            o.shipping_address AS "shippingAddress", json_build_array(o.created_at::text, so.id) AS _cursor,
             (SELECT json_agg(json_build_object('title', p.title, 'qty', oi.qty) ORDER BY p.title)
                FROM order_items oi JOIN products p ON p.id = oi.product_id
               WHERE oi.order_id = so.order_id AND oi.seller_id = so.seller_id) AS items
        FROM seller_orders so JOIN orders o ON o.id = so.order_id
-      WHERE ${SELLER_VISIBLE}
-      ORDER BY o.created_at DESC, so.id LIMIT $2 OFFSET $3`,
-    [sellerId, limit, offset],
+      WHERE ${SELLER_VISIBLE} AND ($2::timestamptz IS NULL OR (o.created_at, so.id) < ($2, $3::uuid))
+      ORDER BY o.created_at DESC, so.id DESC LIMIT $4`,
+    [sellerId, createdAt, id, limit + 1],
   );
-  return { rows, total: count.rows[0].total };
+  return keysetPage(rows, limit);
 }
 
 export async function findSellerOrder(db, id, { lock = false } = {}) {

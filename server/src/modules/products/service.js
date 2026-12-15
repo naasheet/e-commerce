@@ -2,7 +2,7 @@ import { afterCommit, pool, withTransaction } from '../../db/pool.js';
 import { invalidateTags } from '../../lib/cache.js';
 import { stockChanged } from '../../sockets/emitter.js';
 import { AppError } from '../../utils/AppError.js';
-import { paginate } from '../../utils/pagination.js';
+import { withCursorErrors } from '../../utils/pagination.js';
 import { insertWithUniqueSlug } from '../../utils/slug.js';
 import { logAudit } from '../audit/service.js';
 import { assertOwnsSeller } from '../auth/ownership.js';
@@ -58,15 +58,12 @@ const writing = (work) =>
     throw translate(error);
   });
 
-export async function list({ user, status, page }) {
+export async function list({ user, status, cursor }) {
   requireStore(user);
-  const { rows, total } = await repo.listBySeller(pool, {
-    sellerId: user.sellerId,
-    status,
-    limit: PAGE_SIZE,
-    offset: (page - 1) * PAGE_SIZE,
-  });
-  return paginate(rows.map(toProduct), total, page, PAGE_SIZE);
+  const { items, nextCursor } = await withCursorErrors(() =>
+    repo.listBySeller(pool, { sellerId: user.sellerId, status, limit: PAGE_SIZE, cursor }),
+  );
+  return { items: items.map(toProduct), nextCursor };
 }
 
 export async function get({ user, productId }) {

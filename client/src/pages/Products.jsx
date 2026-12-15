@@ -11,9 +11,10 @@ export default function Products() {
   const results = useApi(`/products?${toApiQuery(searchParams)}`);
   const q = searchParams.get('q');
 
-  function goToPage(page) {
+  function goToPage(cursor) {
     const next = new URLSearchParams(searchParams);
-    next.set('page', page);
+    if (cursor) next.set('cursor', cursor);
+    else next.delete('cursor');
     setSearchParams(next);
     window.scrollTo(0, 0);
   }
@@ -25,11 +26,8 @@ export default function Products() {
       <LoadState {...results} />
       {results.data && (
         <>
-          <p>
-            {results.data.total} product{results.data.total === 1 ? '' : 's'}
-          </p>
           {results.data.items.length ? <ProductGrid products={results.data.items} /> : <p>Nothing matches these filters.</p>}
-          <Pagination page={results.data.page} totalPages={results.data.totalPages} onChange={goToPage} />
+          <Pagination cursor={searchParams.get('cursor')} nextCursor={results.data.nextCursor} onChange={goToPage} />
         </>
       )}
     </section>

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { pageSchema } from '../../utils/pagination.js';
+import { cursorSchema } from '../../utils/pagination.js';
 
 /** Treats "?min_price=" the same as leaving the filter out. */
 const optional = (schema) => z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
@@ -16,7 +16,7 @@ export const catalogQuery = z
     max_price: optional(paise),
     in_stock: optional(z.enum(['true', 'false'])),
     sort: optional(z.enum(['relevance', 'price_asc', 'price_desc', 'newest'])),
-    page: pageSchema,
+    cursor: cursorSchema,
   })
   .refine((q) => q.min_price === undefined || q.max_price === undefined || q.min_price <= q.max_price, {
     path: ['max_price'],
@@ -28,7 +28,7 @@ export const productIdParams = z.object({ id: z.uuid('must be a product id') });
 
 export const sellerListQuery = z.object({
   status: optional(z.enum(['draft', 'active', 'archived'])),
-  page: pageSchema,
+  cursor: cursorSchema,
 });
 
 const fields = {

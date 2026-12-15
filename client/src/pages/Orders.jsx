@@ -8,9 +8,10 @@ import { formatPrice } from '../utils/money.js';
 
 export default function Orders() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const result = useApi(`/orders?page=${searchParams.get('page') ?? 1}`);
+  const cursor = searchParams.get('cursor');
+  const result = useApi(`/orders${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`);
   if (!result.data) return <LoadState {...result} />;
-  const { items, page, totalPages } = result.data;
+  const { items, nextCursor } = result.data;
 
   return (
     <section>
@@ -32,7 +33,7 @@ export default function Orders() {
           </p>
         </article>
       ))}
-      <Pagination page={page} totalPages={totalPages} onChange={(next) => setSearchParams({ page: next })} />
+      <Pagination cursor={cursor} nextCursor={nextCursor} onChange={(next) => setSearchParams(next ? { cursor: next } : {})} />
     </section>
   );
 }

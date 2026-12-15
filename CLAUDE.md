@@ -59,6 +59,17 @@ Write production-quality code, not demo code.
 - Outside production every response has `x-sql-queries`; in development each request is logged
   with it. Use it to prove a path is cached.
 
+## HTTP AND DATABASE LIMITS
+- `/api` answers `Cache-Control: private, no-store` by default (errors always). Only routers that read
+  nothing about the caller are mounted with `cachePublic(maxAge, swr)` (middleware/cacheControl.js).
+  Express ETags give 304s. `COMPRESSION=false` turns gzip off behind Nginx.
+- Rate limits use `rate-limit-redis` (keys `v1:[ns:]rl:<name>:`), shared by all instances.
+- Pool: `PG_POOL_MAX` (20), statement_timeout 5 s, idle_in_transaction_session_timeout 10 s.
+  Queries over 200 ms are logged with request id and query name/SQL, never values. Give hot
+  queries a `name`. Migrations turn the timeouts off for their session.
+- Lists use keyset cursors (utils/pagination.js): `?cursor=`, answer `{ items, nextCursor }`, no
+  OFFSET, no totals. Each endpoint: at most 3 queries.
+
 ## DATABASE RULES
 - uuid PKs (gen_random_uuid()), timestamptz DEFAULT now(), money ALWAYS integer
   paise (*_paise). Rates in basis points (*_bps). Never floats for money or tax.

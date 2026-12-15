@@ -1,16 +1,14 @@
 import styles from './Pagination.module.css';
 
-export default function Pagination({ page, totalPages, onChange }) {
-  if (totalPages <= 1) return null;
+/** Keyset pages: Next follows the server's cursor; the browser's Back returns to the page before. */
+export default function Pagination({ cursor, nextCursor, onChange }) {
+  if (!cursor && !nextCursor) return null;
   return (
     <nav className={styles.pagination} aria-label="Pagination">
-      <button type="button" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        Previous
+      <button type="button" disabled={!cursor} onClick={() => onChange(null)}>
+        First page
       </button>
-      <span>
-        Page {page} of {totalPages}
-      </span>
-      <button type="button" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>
+      <button type="button" disabled={!nextCursor} onClick={() => onChange(nextCursor)}>
         Next
       </button>
     </nav>

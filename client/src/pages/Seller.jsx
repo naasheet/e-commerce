@@ -70,8 +70,8 @@ export default function Seller() {
 
       {tab === 'orders' ? (
         <SellerOrders
-          page={searchParams.get('page') ?? 1}
-          onPage={(page) => setSearchParams({ tab, page })}
+          cursor={searchParams.get('cursor')}
+          onPage={(cursor) => setSearchParams(cursor ? { tab, cursor } : { tab })}
           onChanged={refresh}
         />
       ) : (
@@ -99,9 +99,14 @@ export default function Seller() {
               <p>No products here yet.</p>
             )}
             <Pagination
-              page={products.data.page}
-              totalPages={products.data.totalPages}
-              onChange={(page) => setSearchParams({ ...Object.fromEntries(searchParams), page })}
+              cursor={searchParams.get('cursor')}
+              nextCursor={products.data.nextCursor}
+              onChange={(cursor) => {
+                const next = new URLSearchParams(searchParams);
+                if (cursor) next.set('cursor', cursor);
+                else next.delete('cursor');
+                setSearchParams(next);
+              }}
             />
           </>
         )}

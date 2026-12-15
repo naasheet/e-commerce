@@ -360,3 +360,60 @@ describe('catalog cache', () => {
     assert.equal((await anon('GET', '/stock?ids=not-a-uuid')).status, 400);
   });
 });
+
+describe('HTTP caching and keyset pages', () => {
+  let seller;
+  const sql = (response) => Number(response.headers.get('x-sql-queries'));
+
+  before(async () => {
+    seller = await makeSeller('paged');
+    // One more than a page (24), with prices out of creation order.
+    for (let i = 0; i < 25; i += 1) {
+      await makeProduct(seller, { title: `Paged item ${i}`, pricePaise: 10000 + ((i * 7) % 25) * 100 });
+    }
+  });
+
+  it('lets browsers cache catalog reads, revalidates with an ETag, and never stores user data', async () => {
+    const [product] = (await anon('GET', `/products?seller=${seller.store.slug}`)).body.items;
+    const url = `${base}/api/products/${product.slug}`;
+    const first = await fetch(url);
+    assert.match(first.headers.get('cache-control'), /^public, max-age=\d+, stale-while-revalidate=\d+$/);
+    const etag = first.headers.get('etag');
+    assert.ok(etag);
+    // fetch adds Cache-Control: no-cache to a conditional request unless one is given (curl and browsers do not).
+    const again = await fetch(url, { headers: { 'if-none-match': etag, 'cache-control': 'max-age=0' } });
+    assert.equal(again.status, 304);
+
+    const missing = await fetch(`${base}/api/products/no-such-product-${run}`);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get('cache-control'), 'private, no-store');
+    assert.equal((await seller.send('GET', '/cart')).headers.get('cache-control'), 'private, no-store');
+    assert.equal((await seller.send('GET', '/auth/me')).headers.get('cache-control'), 'private, no-store');
+  });
+
+  it('pages a listing with a cursor in one query, without gaps or repeats', async () => {
+    const listing = `/products?seller=${seller.store.slug}&sort=price_asc`;
+    const first = await anon('GET', listing);
+    assert.equal(sql(first), 1);
+    assert.equal(first.body.items.length, 24);
+    assert.ok(first.body.nextCursor);
+    const second = await anon('GET', `${listing}&cursor=${first.body.nextCursor}`);
+    assert.equal(second.body.items.length, 1);
+    assert.equal(second.body.nextCursor, null);
+
+    const all = [...first.body.items, ...second.body.items];
+    assert.equal(new Set(all.map((p) => p.id)).size, 25);
+    const prices = all.map((p) => p.pricePaise);
+    assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+
+    const own = await seller.send('GET', '/seller/products');
+    const rest = await seller.send('GET', `/seller/products?cursor=${own.body.nextCursor}`);
+    assert.equal(new Set([...own.body.items, ...rest.body.items].map((p) => p.id)).size, 25);
+
+    // A cursor from another sort order, or garbage, is the caller's mistake.
+    assert.equal((await anon('GET', `/products?seller=${seller.store.slug}&q=paged&cursor=${first.body.nextCursor}`)).status, 400);
+    assert.equal((await anon('GET', '/products?cursor=bm90LWpzb24')).status, 400);
+    const badValue = Buffer.from(JSON.stringify(['yesterday', 'x'])).toString('base64url');
+    assert.equal((await anon('GET', `/products?cursor=${badValue}`)).status, 400);
+  });
+});

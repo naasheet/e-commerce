@@ -1,7 +1,7 @@
 import { env } from '../../config/env.js';
 import { pool, withTransaction } from '../../db/pool.js';
 import { AppError } from '../../utils/AppError.js';
-import { paginate } from '../../utils/pagination.js';
+import { withCursorErrors } from '../../utils/pagination.js';
 import { logAudit } from '../audit/service.js';
 import { assertOwnsSeller } from '../auth/ownership.js';
 import { can } from '../auth/permissions.js';
@@ -122,23 +122,18 @@ export async function placeOrder({ user, shippingAddress, idempotencyKey }) {
   };
 }
 
-export async function list(userId, page) {
-  const { rows, total } = await repo.listByUser(pool, { userId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
-  return paginate(rows.map(({ userId: _owner, ...order }) => order), total, page, PAGE_SIZE);
+export async function list(userId, cursor) {
+  const { items, nextCursor } = await withCursorErrors(() => repo.listByUser(pool, { userId, limit: PAGE_SIZE, cursor }));
+  return { items: items.map(({ userId: _owner, ...order }) => order), nextCursor };
 }
 
 export async function get(user, orderId) {
-  const order = await repo.findById(pool, orderId);
+  const detail = await repo.findDetail(pool, orderId);
   // Someone else's order looks the same as a missing one.
-  if (!order || (order.userId !== user.id && !can(user, 'order:read:any'))) {
+  if (!detail || (detail.userId !== user.id && !can(user, 'order:read:any'))) {
     throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
   }
-  const [items, packages, events, payment] = await Promise.all([
-    repo.listItems(pool, orderId),
-    repo.listPackages(pool, orderId),
-    repo.listEvents(pool, orderId),
-    paymentRepo.listByOrder(pool, orderId),
-  ]);
+  const { items, packages, events, payments: payment, ...order } = detail;
   const captured = payment.filter((p) => ['captured', 'refunded'].includes(p.status));
   return {
     ...order,
@@ -160,11 +155,9 @@ const requireStore = (user) => {
   if (!user.sellerId) throw new AppError(403, 'NO_STORE', 'Your account has no store');
 };
 
-export async function listForSeller(user, page) {
+export async function listForSeller(user, cursor) {
   requireStore(user);
-  const limit = PAGE_SIZE;
-  const { rows, total } = await repo.listForSeller(pool, { sellerId: user.sellerId, limit, offset: (page - 1) * limit });
-  return paginate(rows, total, page, limit);
+  return withCursorErrors(() => repo.listForSeller(pool, { sellerId: user.sellerId, limit: PAGE_SIZE, cursor }));
 }
 
 export async function earnings(user) {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { pageSchema } from '../../utils/pagination.js';
+import { cursorSchema } from '../../utils/pagination.js';
 
 const text = (max) => z.string().trim().min(1, 'is required').max(max);
 const phone = z.string().trim().regex(/^(\+91)?[6-9]\d{9}$/, 'must be a 10-digit Indian mobile number');
@@ -22,7 +22,7 @@ export const idempotencyHeader = z.object({
     .regex(/^[A-Za-z0-9_-]{8,100}$/, 'must be 8 to 100 letters, digits, - or _'),
 });
 
-export const pageQuery = z.object({ page: pageSchema });
+export const pageQuery = z.object({ cursor: cursorSchema });
 export const idParams = z.object({ id: z.uuid('must be an id') });
 
 export const advanceSchema = z

@@ -10,7 +10,7 @@ export async function place(req, res) {
 }
 
 export async function list(req, res) {
-  res.json(await service.list(req.user.id, req.validated.query.page));
+  res.json(await service.list(req.user.id, req.validated.query.cursor));
 }
 
 export async function get(req, res) {
@@ -18,7 +18,7 @@ export async function get(req, res) {
 }
 
 export async function sellerList(req, res) {
-  res.json(await service.listForSeller(req.user, req.validated.query.page));
+  res.json(await service.listForSeller(req.user, req.validated.query.cursor));
 }
 
 export async function sellerAdvance(req, res) {

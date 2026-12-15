@@ -1,3 +1,5 @@
+import { cursorValues, keysetPage } from '../../utils/pagination.js';
+
 const COLUMNS = `s.id, s.user_id AS "userId", s.store_name AS "storeName", s.slug, s.status,
   s.commission_bps AS "commissionBps", s.gstin, s.phone, s.created_at AS "createdAt"`;
 
@@ -35,19 +37,20 @@ export const updateStatus = (db, id, status) => db.query('UPDATE sellers SET sta
 
 export const remove = (db, id) => db.query('DELETE FROM sellers WHERE id = $1', [id]);
 
-export async function list(db, { status, limit, offset }) {
-  const params = [status ?? null];
-  const where = 'WHERE ($1::seller_status IS NULL OR s.status = $1)';
-  const count = await db.query(`SELECT count(*) AS total FROM sellers s ${where}`, params);
+/** Newest first; continues after a [created_at, id] cursor. */
+export async function list(db, { status, limit, cursor }) {
+  const [createdAt = null, id = null] = cursorValues(cursor, 2);
   const { rows } = await db.query(
-    `SELECT ${COLUMNS}, u.name AS "ownerName", u.email AS "ownerEmail"
+    `SELECT ${COLUMNS}, u.name AS "ownerName", u.email AS "ownerEmail",
+            json_build_array(s.created_at::text, s.id) AS _cursor
        FROM sellers s JOIN users u ON u.id = s.user_id
-      ${where}
-      ORDER BY s.created_at DESC, s.id
-      LIMIT $2 OFFSET $3`,
-    [...params, limit, offset],
+      WHERE ($1::seller_status IS NULL OR s.status = $1)
+        AND ($2::timestamptz IS NULL OR (s.created_at, s.id) < ($2, $3::uuid))
+      ORDER BY s.created_at DESC, s.id DESC
+      LIMIT $4`,
+    [status ?? null, createdAt, id, limit + 1],
   );
-  return { rows, total: count.rows[0].total };
+  return keysetPage(rows, limit);
 }
 
 /** Public store profile; only approved sellers exist on the storefront. */

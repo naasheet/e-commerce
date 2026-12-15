@@ -3,7 +3,7 @@ import { rupeesToPaise } from '../../utils/money.js';
 /** Turns the page URL's query string (prices in rupees) into the API's (prices in paise). */
 export function toApiQuery(searchParams, fixed = {}) {
   const query = new URLSearchParams();
-  for (const key of ['q', 'category', 'seller', 'sort', 'page', 'in_stock']) {
+  for (const key of ['q', 'category', 'seller', 'sort', 'cursor', 'in_stock']) {
     const value = searchParams.get(key);
     if (value) query.set(key, value);
   }

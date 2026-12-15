@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import bcrypt from 'bcrypt';
 
 const { createApp } = await import('../src/app.js');
+const { clearCache } = await import('../src/lib/cache.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { pool } = await import('../src/db/pool.js');
 const { closeRedis } = await import('../src/lib/redis.js');
@@ -244,18 +245,30 @@ describe('permissions', () => {
 });
 
 describe('rate limiting', () => {
-  it('blocks the 11th login attempt from one address', async () => {
-    const limited = createApp().listen(0);
-    await new Promise((resolve) => limited.once('listening', resolve));
-    const url = `http://127.0.0.1:${limited.address().port}/api/auth/login`;
-    const attempt = () => fetch(url, { method: 'POST' });
+  const start = async () => {
+    const server = createApp().listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+    return { server, attempt: () => fetch(`http://127.0.0.1:${server.address().port}/api/auth/login`, { method: 'POST' }) };
+  };
+
+  it('blocks the 11th login attempt from one address, also after a restart', async () => {
+    // The other suites log in from this address too; their counts are not this test's.
+    await clearCache();
+    const first = await start();
     try {
-      for (let i = 0; i < 10; i += 1) assert.equal((await attempt()).status, 400);
-      const blocked = await attempt();
+      for (let i = 0; i < 10; i += 1) assert.equal((await first.attempt()).status, 400);
+      const blocked = await first.attempt();
       assert.equal(blocked.status, 429);
       assert.equal((await blocked.json()).error.code, 'RATE_LIMITED');
     } finally {
-      limited.close();
+      first.server.close();
+    }
+    // A new instance (a restart, or the other API container) reads the same counter from Redis.
+    const second = await start();
+    try {
+      assert.equal((await second.attempt()).status, 429);
+    } finally {
+      second.server.close();
     }
   });
 });

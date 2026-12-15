@@ -18,7 +18,7 @@ export default function Filters({ searchParams, onChange }) {
       if (value) next.set(field, value);
       else next.delete(field);
     }
-    next.delete('page');
+    next.delete('cursor');
     onChange(next);
   }
 

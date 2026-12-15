@@ -26,9 +26,9 @@ export default function Store() {
         <>
           <ProductGrid products={products.data.items} />
           <Pagination
-            page={products.data.page}
-            totalPages={products.data.totalPages}
-            onChange={(page) => setSearchParams({ page })}
+            cursor={searchParams.get('cursor')}
+            nextCursor={products.data.nextCursor}
+            onChange={(cursor) => setSearchParams(cursor ? { cursor } : {})}
           />
         </>
       )}

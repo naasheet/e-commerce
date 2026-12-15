@@ -17,6 +17,9 @@ const schema = z
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
     CLIENT_URL: z.url().transform((value) => new URL(value).origin),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    PG_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
+    // Off behind Nginx, which compresses instead.
+    COMPRESSION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6379'),
     // Lets several databases share one Redis without seeing each other's cache (tests use it).
     CACHE_NAMESPACE: z.string().regex(/^[\w-]*$/).default(''),

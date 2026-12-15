@@ -11,9 +11,13 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
 
 export const pool = new pg.Pool({
   connectionString: env.DATABASE_URL,
-  max: 10,
+  max: env.PG_POOL_MAX,
   connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 30000,
+  // One bad query or a forgotten transaction cannot hold a connection for long (PERF rule 10).
+  statement_timeout: 5000,
+  idle_in_transaction_session_timeout: 10000,
+  application_name: 'marketplace-api',
 });
 
 // An idle client losing its connection must not crash the process.
@@ -21,13 +25,36 @@ pool.on('error', (error) => console.error('Idle database client error:', error.m
 
 export const query = (text, params) => pool.query(text, params);
 
-/** Per-request counters; the request log reads them. */
+/** Per-request { sql, id }; the request log reads them. */
 export const requestStats = new AsyncLocalStorage();
+
+const SLOW_QUERY_MS = 200;
+/** The query's name or its SQL on one line, never its parameter values. */
+const describeQuery = (config) =>
+  (config?.name ?? String(config?.text ?? config)).replace(/\s+/g, ' ').trim().slice(0, 160);
+
+// Every query, pooled or in a transaction, passes through Client#query: counted, and timed.
 const clientQuery = pg.Client.prototype.query;
-pg.Client.prototype.query = function countedQuery(...args) {
+pg.Client.prototype.query = function countedQuery(config, ...rest) {
   const stats = requestStats.getStore();
   if (stats) stats.sql += 1;
-  return clientQuery.apply(this, args);
+  if (typeof config?.submit === 'function') return clientQuery.call(this, config, ...rest); // streams, cursors
+
+  const started = performance.now();
+  const done = () => {
+    const ms = performance.now() - started;
+    if (ms > SLOW_QUERY_MS) console.warn(`[${stats?.id ?? '-'}] slow query ${ms.toFixed(0)}ms: ${describeQuery(config)}`);
+  };
+  const callback = typeof rest.at(-1) === 'function' ? rest.pop() : null;
+  if (callback) {
+    return clientQuery.call(this, config, ...rest, (error, result) => {
+      done();
+      callback(error, result);
+    });
+  }
+  const result = clientQuery.call(this, config, ...rest);
+  result.then(done, done);
+  return result;
 };
 
 const commitHooks = new AsyncLocalStorage();

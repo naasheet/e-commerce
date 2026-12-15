@@ -1,7 +1,7 @@
 import { pool } from '../../db/pool.js';
 import { getOrSet } from '../../lib/cache.js';
 import { AppError } from '../../utils/AppError.js';
-import { paginate } from '../../utils/pagination.js';
+import { withCursorErrors } from '../../utils/pagination.js';
 import * as repo from './catalogRepo.js';
 
 export const PAGE_SIZE = 24;
@@ -26,21 +26,18 @@ function fresh(card, now) {
 }
 
 /** Same filters in any order, and defaults left out, give the same key. */
-const listingKey = (filters, page) =>
+const listingKey = (filters, cursor) =>
   `listing:${new URLSearchParams(
-    Object.entries({ ...filters, page })
+    Object.entries({ ...filters, cursor })
       .filter(([, value]) => value !== undefined)
       .sort(([a], [b]) => a.localeCompare(b)),
   )}`;
 
-export async function search({ page, ...filters }) {
+export async function search({ cursor, ...filters }) {
   const result = await getOrSet(
-    listingKey(filters, page),
+    listingKey(filters, cursor),
     TTL.listing,
-    async () => {
-      const { rows, total } = await repo.search(pool, filters, { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
-      return paginate(rows, total, page, PAGE_SIZE);
-    },
+    () => withCursorErrors(() => repo.search(pool, filters, { limit: PAGE_SIZE, cursor })),
     { tags: ['listing'] },
   );
   const now = Date.now();
