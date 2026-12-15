@@ -12,8 +12,9 @@ export function queueStockUpdate(io, productId) {
   pending.add(productId);
   timer ??= setTimeout(async () => {
     timer = null;
-    // Nothing is read for products nobody is looking at.
-    const ids = [...pending].filter((id) => io.sockets.adapter.rooms.has(productRoom(id)));
+    // Watchers may be on any instance, so every changed product is read (one query per batch)
+    // and the adapter fans the message out.
+    const ids = [...pending];
     pending.clear();
     if (!ids.length) return;
     try {

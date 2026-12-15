@@ -3,8 +3,10 @@ import { io } from 'socket.io-client';
 import { apiFetch } from '../../api/client.js';
 
 const MAX_WATCHED = 60;
+const HEARTBEAT_MS = 25_000; // the server counts a viewer seen in the last 60 s
 
-export const socket = io({ autoConnect: false, withCredentials: true });
+// WebSocket only: any API instance can take the connection, so no sticky sessions.
+export const socket = io({ autoConnect: false, withCredentials: true, transports: ['websocket'] });
 
 const watchers = new Map(); // productId -> how many components want it
 const viewers = new Map(); // productId -> how many components show its product page
@@ -105,6 +107,11 @@ export const watch = (ids) => {
   return hold(watchers, ids, stock);
 };
 export const view = (id) => hold(viewers, [id], viewerCounts);
+
+// Keeps this tab counted among the product's viewers.
+setInterval(() => {
+  if (socket.connected && viewed) socket.emit('product:heartbeat', {});
+}, HEARTBEAT_MS);
 
 socket.on('connect', () => {
   watched = new Set();

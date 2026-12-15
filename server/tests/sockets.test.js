@@ -1,6 +1,9 @@
 import './env.js';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { after, afterEach, before, describe, it } from 'node:test';
 import bcrypt from 'bcrypt';
 import { io as connectClient } from 'socket.io-client';
@@ -27,11 +30,11 @@ let categoryId;
 const clients = [];
 
 /** A connected socket that remembers everything it was sent. */
-async function connect({ cookie, origin = env.CLIENT_URL } = {}) {
-  const socket = connectClient(base, {
+async function connect({ cookie, origin = env.CLIENT_URL, url = base } = {}) {
+  const socket = connectClient(url, {
     forceNew: true,
     reconnection: false,
-    transports: ['polling'],
+    transports: ['websocket'],
     extraHeaders: { origin, ...(cookie && { cookie }) },
   });
   const inbox = { 'stock:update': [], 'viewers:update': [], session: [] };
@@ -106,6 +109,7 @@ after(async () => {
   await closeSockets();
   const products = 'SELECT id FROM products WHERE seller_id = $1';
   await pool.query(`DELETE FROM stock_reservations WHERE product_id IN (${products})`, [sellerId]);
+  await pool.query(`DELETE FROM cart_items WHERE product_id IN (${products})`, [sellerId]);
   await pool.query('DELETE FROM products WHERE seller_id = $1', [sellerId]);
   await pool.query('DELETE FROM sellers WHERE id = $1', [sellerId]);
   await pool.query('DELETE FROM categories WHERE id = $1', [categoryId]);
@@ -119,8 +123,27 @@ describe('handshake', () => {
     assert.equal((await connect({ cookie: user.cookie })).inbox.session[0].userId, user.id);
     assert.equal((await connect({ cookie: 'access_token=forged' })).inbox.session[0].userId, null);
 
-    const handshake = await fetch(`${base}/socket.io/?EIO=4&transport=polling`);
-    assert.match(handshake.headers.get('set-cookie'), /^anon_id=[0-9a-f-]{36};.*HttpOnly; SameSite=Lax/);
+    // The cookie rides on the WebSocket upgrade response, as there is no polling handshake.
+    const setCookie = await new Promise((resolve, reject) => {
+      const request = http.request(`${base}/socket.io/?EIO=4&transport=websocket`, {
+        headers: {
+          connection: 'Upgrade',
+          upgrade: 'websocket',
+          origin: env.CLIENT_URL,
+          'sec-websocket-key': randomBytes(16).toString('base64'),
+          'sec-websocket-version': '13',
+        },
+      });
+      request.on('upgrade', (response, socket) => {
+        socket.destroy();
+        resolve(response.headers['set-cookie'][0]);
+      });
+      request.on('error', reject);
+      request.end();
+    });
+    assert.match(setCookie, /^anon_id=[0-9a-f-]{36};.*HttpOnly; SameSite=Lax/);
+    const polling = await fetch(`${base}/socket.io/?EIO=4&transport=polling`, { headers: { origin: env.CLIENT_URL } });
+    assert.equal(polling.status, 400, 'long-polling is off');
     await assert.rejects(connect({ origin: 'http://evil.example' }));
   });
 
@@ -233,5 +256,111 @@ describe('viewers', () => {
     await watcher.until('viewers:update', (u) => u.count === 5, 6000);
     assert.equal(times.length, 2);
     assert.ok(times[1] - times[0] >= 1900);
+  });
+});
+
+describe('presence trim', () => {
+  it('drops viewers whose tabs stopped heartbeating, and their tab counts', async () => {
+    const { KEY_PREFIX, redis } = await import('../src/lib/redis.js');
+    const { countViewers, createPresence } = await import('../src/sockets/presence.js');
+    const productId = randomUUID();
+    const presence = createPresence({ to: () => ({ emit: () => {} }) });
+    await presence.add(productId, 'a:fresh');
+    await presence.add(productId, 'a:gone');
+    await redis.zadd(`${KEY_PREFIX}viewers:${productId}`, Date.now() - 61_000, 'a:gone');
+    assert.equal(await countViewers(productId), 1, 'outside the window is not counted');
+
+    await presence.trim();
+    assert.deepEqual(await redis.zrange(`${KEY_PREFIX}viewers:${productId}`, 0, -1), ['a:fresh']);
+    assert.deepEqual(await redis.hkeys(`${KEY_PREFIX}viewertabs:${productId}`), ['a:fresh']);
+    presence.close();
+  });
+});
+
+describe('two instances', () => {
+  let child;
+  let other;
+
+  /** Starts a second API process (src/index.js) on a free port, sharing the database and Redis. */
+  async function startInstance() {
+    const probe = http.createServer().listen(0);
+    await new Promise((resolve) => probe.once('listening', resolve));
+    const { port } = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+    const cwd = fileURLToPath(new URL('..', import.meta.url));
+    child = spawn(process.execPath, ['src/index.js'], { cwd, env: { ...process.env, PORT: String(port) } });
+    let output = '';
+    await new Promise((resolve, reject) => {
+      child.stdout.on('data', (chunk) => {
+        output += chunk;
+        if (output.includes('API listening')) resolve();
+      });
+      child.stderr.on('data', (chunk) => (output += chunk));
+      child.once('exit', (code) => reject(new Error(`instance exited with ${code}: ${output}`)));
+    });
+    return `http://127.0.0.1:${port}`;
+  }
+
+  before(async () => {
+    other = await startInstance();
+  });
+
+  after(() => {
+    if (child.exitCode === null) child.kill();
+  });
+
+  function login(url, cookie) {
+    return async (method, path, body) => {
+      const res = await fetch(`${url}/api${path}`, {
+        method,
+        headers: { cookie, ...(body && { 'content-type': 'application/json' }) },
+        body: body && JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    };
+  }
+
+  it('sends stock changes and viewer counts to clients on both, and survives one dying', async () => {
+    const product = await makeProduct(10);
+    const available = (value) => (u) => u.productId === product.id && u.available === value;
+    const count = (n) => (u) => u.productId === product.id && u.count === n;
+    const guest = () => `anon_id=${randomUUID()}`;
+
+    // One watcher on each instance.
+    const onA = await connect();
+    const onB = await connect({ url: other });
+    for (const client of [onA, onB]) {
+      await client.send('product:watch', { productIds: [product.id] });
+      await client.until('stock:update', available(10));
+    }
+
+    // Bought on A, heard on B.
+    const buyerA = await makeUser('buyer-a');
+    await inventory.reserve([{ productId: product.id, qty: 1 }], { userId: buyerA.id, source: 'checkout' });
+    await onB.until('stock:update', available(9));
+
+    // Bought over HTTP on B, heard on A.
+    const buyerB = login(other, (await makeUser('buyer-b')).cookie);
+    assert.equal((await buyerB('POST', '/cart/items', { productId: product.id, qty: 2 })).status, 201);
+    assert.equal((await buyerB('POST', '/checkout/start')).status, 200);
+    await onA.until('stock:update', available(7));
+
+    // Three people viewing: two on A, one on B. Everyone sees 3.
+    const cookieC = guest();
+    const viewers = [await connect({ cookie: guest() }), await connect({ cookie: guest() }), await connect({ url: other, cookie: cookieC })];
+    for (const viewer of viewers) await viewer.send('product:view', { productId: product.id });
+    for (const client of [onA, onB, ...viewers]) await client.until('viewers:update', count(3), 5000);
+
+    // B dies without a goodbye. Its clients come back through A (in production, Nginx sends them there).
+    child.kill();
+    await new Promise((resolve) => child.once('exit', resolve));
+    const back = await connect({ cookie: cookieC });
+    await back.send('product:watch', { productIds: [product.id] });
+    await back.until('stock:update', available(7));
+    assert.deepEqual(await back.send('product:view', { productId: product.id }), { ok: true });
+    await back.until('viewers:update', count(3), 5000); // the same person, not a fourth
+
+    await inventory.reserve([{ productId: product.id, qty: 1 }], { userId: buyerA.id, source: 'checkout' });
+    await back.until('stock:update', available(6));
   });
 });

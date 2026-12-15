@@ -42,6 +42,9 @@ Write production-quality code, not demo code.
 - Redis: one shared ioredis client in `server/src/lib/redis.js` (`redis`; `getSubscriber()`
   for pub/sub; `closeRedis()` on shutdown). It connects lazily and fails a command
   after 1 s instead of queueing. Treat Redis as a cache: never the source of truth.
+- Socket.io: websocket only, Redis adapter (channels `v1:[ns:]socket.io`). Presence is in Redis
+  (`viewers:<id>` zset + `viewertabs:<id>` hash, 60 s window, client heartbeat 25 s); viewer-count
+  throttle is `viewersent:<id>` SET NX PX. Never keep cross-instance socket state in memory.
 - `GET /api/health` = process + database; `GET /api/ready` = database, migrations
   applied and Redis ping (503 if any fails).
 - API image: `server/Dockerfile`, built from the repo root.

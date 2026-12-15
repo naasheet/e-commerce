@@ -605,3 +605,42 @@ No loop ran a query per row in any of these; the extra queries were counts and p
 3. Timeouts: in psql as the app, `SELECT pg_sleep(6)` through the API pool is cancelled after 5 s. Anything over 200 ms appears as a `slow query` line.
 4. Paging: on `/products`, Next moves through pages with no repeats, and the browser's Back returns to the previous page.
 5. `npm test`: 83 pass.
+
+## 9.4 - Socket.io across multiple instances
+
+### Built
+
+- `@socket.io/redis-adapter`: `io.to(room).emit` reaches sockets on every API instance. The pub client is the shared `redis` (its `publish` failures are caught, since the adapter leaves them unhandled and they would crash the process during a Redis outage); the sub client is `getSubscriber()`. Channels are `v1:[ns:]socket.io#...`, so test runs and namespaces on one Redis stay apart.
+- WebSocket transport only, on server and client (`transports: ['websocket']`): no long-polling, so no sticky sessions. The `anon_id` cookie is now set on the WebSocket upgrade response.
+- Presence moved from process memory to Redis (`sockets/presence.js`):
+  - `viewers:<productId>` sorted set, viewerKey (`u:<userId>` or `a:<anonId>`) -> last seen ms. Count = `ZCOUNT` over the last 60 s.
+  - `viewertabs:<productId>` hash, viewerKey -> open tabs. Leaving (unview or disconnect) decrements it in one Lua script and removes the person only at 0, so a second tab, on any instance, keeps them counted.
+  - Both keys expire 120 s after the last view/heartbeat.
+  - Client heartbeat: `product:heartbeat` every 25 s while a product page is open (`liveStore.js`).
+  - Job (every 30 s, on each instance; idempotent, so no lock): scans `viewers:*`, drops members older than 60 s and their tab counts, and re-announces those products. This covers tabs on an instance that crashed.
+- `viewers:update` throttle shared across instances: whoever takes `viewersent:<productId>` (`SET NX PX 2000`) sends the count; the others retry after its `PTTL`, so the last change is never lost and the room gets at most one message per 2 s.
+- Stock batching (250 ms) no longer skips products without a watcher on the local instance (watchers may be elsewhere): one `readStock` query per batch, fanned out by the adapter.
+- Kept: 60-id watch cap, per-socket token bucket (20 burst, 5/s).
+
+### Endpoints, events, env
+
+- New socket event (client -> server): `product:heartbeat` `{}`. Re-sending `product:view` for the page already viewed is also a heartbeat.
+- On a server error a socket event now acks `{ ok: false, error: 'unavailable' }`.
+- New package: `@socket.io/redis-adapter`. No migrations, HTTP endpoints or env vars.
+
+### Redis keys (all under `v1:[CACHE_NAMESPACE:]`)
+
+| Key | Type | TTL | Written by |
+|---|---|---|---|
+| `viewers:<productId>` | zset | 120 s from last activity | view, heartbeat; trimmed by the job |
+| `viewertabs:<productId>` | hash | 120 s | view, leave; trimmed by the job |
+| `viewersent:<productId>` | string | 2 s | viewer-count throttle |
+| `socket.io#...` | pub/sub channels | - | adapter |
+
+### How to test by hand
+
+1. `npm test`: 85 pass. `tests/sockets.test.js` "two instances" starts a second API process (`src/index.js`) on a free port, connects one client to each, buys on each side (in-process reserve and HTTP checkout on the child) and sees the other side's `stock:update`, shows three viewers across both, then kills the child: its client reconnects to the first instance and keeps getting updates, and is counted as the same person.
+2. `docker compose --profile full up -d --build`, then open a product page through `localhost:4001` and the same product in another browser through `localhost:4002`. Both show 2 viewers. Add the product to a cart and check out in one: the other's stock changes within a second.
+3. `redis-cli -n 0 ZRANGE v1:viewers:<productId> 0 -1 WITHSCORES` shows the viewers; the scores move every 25 s while the page is open.
+4. `docker compose stop api-2`: tabs on 4002 lose their connection (until Nginx fronts both in 9.6, reload them on 4001). Within 90 s the count drops by the viewers who did not come back.
+5. DevTools Network -> WS: one `socket.io/?EIO=4&transport=websocket` request, no `transport=polling`.

@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { createAdapter } from '@socket.io/redis-adapter';
 import cookieParser from 'cookie-parser';
 import { Server } from 'socket.io';
 import { z } from 'zod';
 import { env } from '../config/env.js';
+import { every } from '../jobs/withJobLock.js';
+import { KEY_PREFIX, getSubscriber, redis } from '../lib/redis.js';
 import { ACCESS_COOKIE } from '../modules/auth/cookies.js';
 import { authenticate } from '../modules/auth/service.js';
 import { setSocketServer } from './emitter.js';
@@ -21,6 +24,7 @@ const schemas = {
   'product:unwatch': z.strictObject({ productIds: z.array(id).min(1).max(MAX_WATCHED) }),
   'product:view': z.strictObject({ productId: id }),
   'product:unview': z.strictObject({ productId: id }),
+  'product:heartbeat': z.strictObject({}),
 };
 
 /** Gives each visitor without one an anonymous id cookie, on the handshake response. */
@@ -74,22 +78,29 @@ const handlers = {
     return { ok: true };
   },
 
-  'product:view'(socket, { productId }, presence) {
-    if (socket.data.viewing && socket.data.viewing !== productId) {
-      handlers['product:unview'](socket, { productId: socket.data.viewing }, presence);
+  async 'product:view'(socket, { productId }, presence) {
+    if (socket.data.viewing === productId) {
+      await presence.heartbeat(productId, socket.data.viewerKey);
+    } else {
+      if (socket.data.viewing) await handlers['product:unview'](socket, { productId: socket.data.viewing }, presence);
+      socket.data.viewing = productId;
+      socket.join(productRoom(productId));
+      await presence.add(productId, socket.data.viewerKey);
     }
-    socket.data.viewing = productId;
-    socket.join(productRoom(productId));
-    presence.add(productId, socket.data.viewerKey, socket.id);
-    socket.emit('viewers:update', { productId, count: presence.count(productId) });
+    socket.emit('viewers:update', { productId, count: await presence.count(productId) });
     return { ok: true };
   },
 
-  'product:unview'(socket, { productId }, presence) {
+  async 'product:unview'(socket, { productId }, presence) {
     if (socket.data.viewing !== productId) return { ok: true };
     socket.data.viewing = null;
-    presence.remove(productId, socket.data.viewerKey, socket.id);
     if (!socket.data.watching.has(productId)) socket.leave(productRoom(productId));
+    await presence.remove(productId, socket.data.viewerKey);
+    return { ok: true };
+  },
+
+  async 'product:heartbeat'(socket, _payload, presence) {
+    if (socket.data.viewing) await presence.heartbeat(socket.data.viewing, socket.data.viewerKey);
     return { ok: true };
   },
 };
@@ -120,30 +131,48 @@ function onConnection(socket, presence) {
         if (typeof ack === 'function') ack(result);
       } catch (error) {
         console.error(`Socket ${event} failed:`, error.message);
+        if (typeof ack === 'function') ack({ ok: false, error: 'unavailable' });
       }
     });
   }
 
   socket.on('disconnect', () => {
-    if (socket.data.viewing) presence.remove(socket.data.viewing, socket.data.viewerKey, socket.id);
+    if (!socket.data.viewing) return;
+    presence.remove(socket.data.viewing, socket.data.viewerKey).catch((error) => {
+      console.error('Socket disconnect cleanup failed:', error.message);
+    });
   });
 }
+
+// The adapter never catches a failed publish; during a Redis outage that rejection would crash
+// the process. The broadcast is lost either way, and local sockets still get it.
+const safePublisher = new Proxy(redis, {
+  get: (target, prop) =>
+    prop === 'publish' ? (...args) => target.publish(...args).catch(() => {}) : Reflect.get(target, prop, target),
+});
 
 /** Attaches Socket.io to the HTTP server. Returns a function that closes it. */
 export function createSocketServer(httpServer) {
   const io = new Server(httpServer, {
     maxHttpBufferSize: 10_000,
+    // No long-polling: every instance can take any connection, so no sticky sessions are needed.
+    transports: ['websocket'],
     cors: { origin: env.CLIENT_URL, credentials: true },
     // WebSockets ignore CORS, so a foreign page's handshake is refused here.
     allowRequest: (req, done) => done(null, !req.headers.origin || req.headers.origin === env.CLIENT_URL),
   });
+  // Broadcasts reach sockets on every instance. Channels share the key prefix, so test runs
+  // and namespaces on one Redis never hear each other.
+  io.adapter(createAdapter(safePublisher, getSubscriber(), { key: `${KEY_PREFIX}socket.io` }));
   identifyVisitors(io);
   const presence = createPresence(io);
+  const stopTrim = every(30_000, 'Viewer trim', presence.trim);
   io.use(identify);
   io.on('connection', (socket) => onConnection(socket, presence));
   setSocketServer(io);
 
   return () => {
+    stopTrim();
     presence.close();
     setSocketServer(null);
     return new Promise((resolve) => io.close(resolve));
