@@ -46,6 +46,19 @@ Write production-quality code, not demo code.
   applied and Redis ping (503 if any fails).
 - API image: `server/Dockerfile`, built from the repo root.
 
+## CACHE (server/src/lib/cache.js)
+- Public reads go through `getOrSet(key, ttlSec, loader, { tags })`. Keys: `listing:<sorted query>`
+  (30 s), `product:<slug>` (60 s), `categories` (600 s), `store:<slug>` (60 s), `flash:live` and
+  `flash:upcoming` (60 s); all under `v1:[CACHE_NAMESPACE:]`. Tags: `listing` (every list, store page
+  and flash row), `product:<slug>`, `categories`.
+- Rule: a service that changes something shown publicly calls
+  `afterCommit(() => invalidateTags(...))` for the tags it touches, inside its transaction.
+  `withTransaction` awaits it, so the next request already misses.
+- Never cache stock or anything per user. Stock comes from `GET /api/stock?ids=` (max 60) and the
+  `stock:update` socket event. Time-relative fields (seconds left) are computed after the cache.
+- Outside production every response has `x-sql-queries`; in development each request is logged
+  with it. Use it to prove a path is cached.
+
 ## DATABASE RULES
 - uuid PKs (gen_random_uuid()), timestamptz DEFAULT now(), money ALWAYS integer
   paise (*_paise). Rates in basis points (*_bps). Never floats for money or tax.

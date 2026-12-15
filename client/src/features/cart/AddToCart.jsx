@@ -12,7 +12,8 @@ export default function AddToCart({ product, onAdded }) {
   const [qty, setQty] = useState(1);
   const [result, setResult] = useState(null);
   const [pending, setPending] = useState(false);
-  const max = Math.min(MAX_QTY, product.available, product.flashSale?.perUserLimit ?? MAX_QTY);
+  const loading = product.available === undefined; // live stock not loaded yet
+  const max = loading ? 0 : Math.min(MAX_QTY, product.available, product.flashSale?.perUserLimit ?? MAX_QTY);
 
   async function submit(event) {
     event.preventDefault();
@@ -42,8 +43,8 @@ export default function AddToCart({ product, onAdded }) {
           </select>
         </label>
       )}
-      <button type="submit" className={styles.primary} disabled={pending || max <= 0}>
-        {max <= 0 ? 'Out of stock' : 'Add to cart'}
+      <button type="submit" className={styles.primary} disabled={pending || loading || max <= 0}>
+        {!loading && max <= 0 ? 'Out of stock' : 'Add to cart'}
       </button>
       {result && (
         <p role={result.ok ? 'status' : 'alert'} className={result.ok ? styles.ok : styles.warn}>

@@ -21,6 +21,15 @@ pool.on('error', (error) => console.error('Idle database client error:', error.m
 
 export const query = (text, params) => pool.query(text, params);
 
+/** Per-request counters; the request log reads them. */
+export const requestStats = new AsyncLocalStorage();
+const clientQuery = pg.Client.prototype.query;
+pg.Client.prototype.query = function countedQuery(...args) {
+  const stats = requestStats.getStore();
+  if (stats) stats.sql += 1;
+  return clientQuery.apply(this, args);
+};
+
 const commitHooks = new AsyncLocalStorage();
 
 /** Runs task when the current transaction commits, or now if there is none. */
@@ -39,9 +48,10 @@ export async function withTransaction(fn) {
     await client.query('BEGIN');
     const result = await commitHooks.run(hooks, () => fn(client));
     await client.query('COMMIT');
+    // Awaited, so a cache dropped after commit is gone before the caller answers.
     for (const task of hooks) {
       try {
-        task();
+        await task();
       } catch (error) {
         console.error('After-commit task failed:', error.message); // the data is already saved
       }

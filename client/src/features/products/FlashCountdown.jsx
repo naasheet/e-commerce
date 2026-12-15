@@ -6,7 +6,7 @@ export default function FlashCountdown({ sale }) {
   if (left === 0) return <span className={styles.countdown}>Sale ended</span>;
   return (
     <span className={styles.countdown}>
-      {sale.remaining > 0 ? 'Ends in ' : 'All claimed · ends in '}
+      {sale.remaining === 0 ? 'All claimed · ends in ' : 'Ends in '}
       {formatDuration(left)}
     </span>
   );

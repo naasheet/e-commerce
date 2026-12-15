@@ -51,4 +51,9 @@ async function createIfMissing(url) {
 }
 
 process.env.DATABASE_URL = testDatabaseUrl();
+// Redis database 15, and a namespace per test process so runs never see each other's cache.
+const redisUrl = new URL(process.env.TEST_REDIS_URL || process.env.REDIS_URL || 'redis://localhost:6379');
+if (!process.env.TEST_REDIS_URL) redisUrl.pathname = '/15';
+process.env.REDIS_URL = redisUrl.href;
+process.env.CACHE_NAMESPACE = `test-${process.pid}`;
 await createIfMissing(process.env.DATABASE_URL);

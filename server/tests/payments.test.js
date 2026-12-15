@@ -9,6 +9,7 @@ const { AppError } = await import('../src/utils/AppError.js');
 const { createApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { pool } = await import('../src/db/pool.js');
+const { closeRedis } = await import('../src/lib/redis.js');
 const { gateway } = await import('../src/modules/payments/gateway.js');
 const { sign } = await import('../src/modules/payments/signature.js');
 const { reconcilePayments } = await import('../src/jobs/paymentReconciliation.js');
@@ -193,7 +194,7 @@ after(async () => {
   ]) {
     await pool.query(sql);
   }
-  await pool.end();
+  await Promise.all([pool.end(), closeRedis()]);
 });
 
 describe('placing an order', () => {

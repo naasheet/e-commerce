@@ -7,6 +7,7 @@ import bcrypt from 'bcrypt';
 const { createApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { pool } = await import('../src/db/pool.js');
+const { closeRedis, redis } = await import('../src/lib/redis.js');
 
 const run = randomUUID().slice(0, 8);
 const email = (name) => `${name}-${run}@catalog.test`;
@@ -99,7 +100,7 @@ after(async () => {
   await pool.query('DELETE FROM categories WHERE id = $1', [childCategoryId]);
   await pool.query('DELETE FROM categories WHERE id = $1', [categoryId]);
   await pool.query('DELETE FROM users WHERE email LIKE $1', [`%-${run}@catalog.test`]);
-  await pool.end();
+  await Promise.all([pool.end(), closeRedis()]);
 });
 
 describe('seller onboarding', () => {
@@ -294,5 +295,68 @@ describe('storefront', () => {
 
     await admin.send('POST', `/admin/sellers/${seller.store.id}/approve`);
     assert.equal((await anon('GET', `/products/${titled.slug}`)).status, 200);
+  });
+});
+
+describe('catalog cache', () => {
+  let seller;
+  let product;
+  const sql = (response) => Number(response.headers.get('x-sql-queries'));
+
+  before(async () => {
+    seller = await makeSeller('cached');
+    product = await makeProduct(seller, { title: 'Cached kettle' });
+  });
+
+  it('serves a product page from Redis after the first request, without SQL or stock', async () => {
+    const first = await anon('GET', `/products/${product.slug}`);
+    const second = await anon('GET', `/products/${product.slug}`);
+    assert.equal(second.status, 200);
+    assert.ok(sql(first) > 0);
+    assert.equal(sql(second), 0);
+    assert.deepEqual(second.body, first.body);
+    assert.equal(second.body.product.available, undefined, 'stock is never cached');
+
+    const stats = await admin.send('GET', '/admin/cache-stats');
+    assert.ok(stats.body.stats.product.hit >= 1 && stats.body.stats.product.miss >= 1);
+    assert.equal((await seller.send('GET', '/admin/cache-stats')).status, 403);
+  });
+
+  it('shows a new price on the very next request after the seller edits it', async () => {
+    const listing = `/products?seller=${seller.store.slug}`;
+    await anon('GET', `/products/${product.slug}`);
+    await anon('GET', listing);
+    const edit = await seller.send('PATCH', `/seller/products/${product.id}`, { pricePaise: 45000 });
+    assert.equal(edit.status, 200);
+    assert.equal((await anon('GET', `/products/${product.slug}`)).body.product.pricePaise, 45000);
+    assert.equal((await anon('GET', listing)).body.items[0].pricePaise, 45000);
+  });
+
+  it('still answers from the database when Redis fails', async (t) => {
+    const down = () => Promise.reject(new Error('Connection is closed.'));
+    t.mock.method(redis, 'get', down);
+    t.mock.method(redis, 'mget', down);
+    t.mock.method(redis, 'set', down);
+    const page = await anon('GET', `/products/${product.slug}`);
+    assert.equal(page.status, 200);
+    assert.equal(page.body.product.title, 'Cached kettle');
+    assert.ok(sql(page) > 0);
+    assert.equal((await anon('GET', `/products?seller=${seller.store.slug}`)).status, 200);
+    assert.equal((await anon('GET', '/categories')).status, 200);
+    assert.equal((await anon('GET', '/flash-sales/live')).status, 200);
+  });
+
+  it('reports live stock for up to 60 products, uncached', async () => {
+    const { status, body, headers } = await anon('GET', `/stock?ids=${product.id},${randomUUID()}`);
+    assert.equal(status, 200);
+    assert.deepEqual(body.stock, [{ productId: product.id, available: 10, flashSale: null }]);
+    assert.equal(headers.get('cache-control'), 'no-store');
+
+    await seller.send('POST', `/seller/products/${product.id}/stock`, { delta: -3, reason: 'damaged' });
+    assert.equal((await anon('GET', `/stock?ids=${product.id}`)).body.stock[0].available, 7);
+
+    const tooMany = Array.from({ length: 61 }, () => randomUUID()).join(',');
+    assert.equal((await anon('GET', `/stock?ids=${tooMany}`)).status, 400);
+    assert.equal((await anon('GET', '/stock?ids=not-a-uuid')).status, 400);
   });
 });

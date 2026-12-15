@@ -502,3 +502,53 @@ The starting point for chunk 9 on:
 1. Clean clone: `npm install`, copy `server/.env.example` to `server/.env` and fill in the JWT secrets, then `npm run stack:up`, `npm run migrate`, `npm run seed`, `npm run dev`. http://localhost:5173 loads and `curl localhost:4000/api/ready` returns 200.
 2. `docker compose stop redis`: `/api/ready` returns 503 with `"redis":"down"` within about 1 s, and `/api/health` stays 200. `docker compose --profile dev start redis`: ready goes back to 200 without restarting the API.
 3. `docker compose --profile full up -d --build --wait`: `curl localhost:4001/api/ready` and `:4002` both return 200 (migrate the database first).
+
+## 9.2 - Redis cache-aside for catalog reads
+
+### Built
+
+- `server/src/lib/cache.js`:
+  - `getOrSet(key, ttlSec, loader, { tags })`: JSON values under `v1:` (plus `CACHE_NAMESPACE:` if set). A soft expiry is stored inside the value and the key lives for twice the TTL. Past the soft expiry the stale copy is served while one request refreshes it.
+  - Single flight: on a miss one request takes `SET NX PX` on `<key>:lock` and loads. Others wait up to 200 ms for its copy, then load themselves.
+  - Tags are random stamps folded into the key. `invalidateTags(...tags)` writes new stamps. A tag that is missing (LRU, expiry) gets a fresh stamp, so old keys never come back.
+  - If Redis is not connected, or a command fails, the loader answers. A down Redis is skipped at once, with no per-request wait.
+  - `stats()` and `clearCache()`. Seed clears the cache after reseeding.
+- Stock is out of every cached response: no `available`, no `flashSale.remaining`, no seconds left in the cards. New `GET /api/stock?ids=a,b,c` (1-60 uuids, zod, `Cache-Control: no-store`) returns `{ stock: [{ productId, available, flashSale: { remaining } | null }] }` from one query (primary keys + `flash_sales_product_idx`). The socket uses the same query (`modules/stock/repo.js`).
+- Cached: `GET /api/products` (30 s), `/api/products/:slug` (60 s, with related cards and "bought in the last hour"), `/api/categories` (600 s), `/api/stores/:slug` (60 s), `/api/flash-sales/live` and `/upcoming` (60 s). After the cache, the service drops sales that have ended and works out `secondsRemaining` / `secondsUntilStart` from now.
+- `withTransaction` now awaits after-commit tasks, so a write's invalidation is done before it answers.
+- Per-request SQL counter: the `x-sql-queries` header outside production, and a request log line in development (`[id] GET /api/products/x 200 2.1ms sql=0`).
+- Client: `liveStore` fetches `/api/stock` (batched, 60 per call) for products it starts watching, and after "Add to cart". The stock badge, sale bar and add-to-cart button wait for live stock instead of trusting cached numbers.
+
+### Endpoints, cache keys, invalidation
+
+- New: `GET /api/stock?ids=`, `GET /api/admin/cache-stats` (admin, permission `cache:read`): `{ stats: { <prefix>: { hit, miss, stale } } }` from the Redis hash `v1:stats`.
+- Keys and tags:
+
+  | Key | TTL | Tags |
+  |---|---|---|
+  | `listing:<sorted filters & page>` | 30 s | `listing` |
+  | `product:<slug>` | 60 s | `product:<slug>` |
+  | `categories` | 600 s | `categories` |
+  | `store:<slug>` | 60 s | `listing` |
+  | `flash:live`, `flash:upcoming` | 60 s | `listing` |
+
+- Invalidated after commit:
+  - Seller product create: `listing`.
+  - Update and archive: `listing` and `product:<slug>`.
+  - Stock adjust: `listing` (listings filter and sort by stock).
+  - Flash sale approve: `listing` and `product:<slug>`.
+  - Seller approve and suspend: `listing` and every `product:<slug>` of that seller.
+- Not invalidated, so it waits for the TTL:
+  - A sale starting (it shows up within 60 s; an ended sale disappears at once).
+  - The related cards on other product pages.
+  - "Bought in the last hour".
+- Not built, because the endpoints don't exist: admin product archive and flash-sale "end".
+- New env var: `CACHE_NAMESPACE` (optional). Tests use Redis database 15 and a namespace per process.
+
+### How to test by hand
+
+1. `npm run seed`, then `npm run dev`. Open a product page twice. The API log shows `sql=3` and then `sql=0` for `GET /api/products/<slug>`.
+2. As its seller, change the price (Seller centre, or `PATCH /api/seller/products/:id`). Reload the product page: the new price shows at once.
+3. `docker compose stop redis`: product pages and listings still load, in a few ms. Start it again and caching resumes.
+4. As admin, `GET /api/admin/cache-stats` shows hits and misses per prefix.
+5. `npm test`: 81 pass.

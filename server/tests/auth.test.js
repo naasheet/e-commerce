@@ -7,6 +7,7 @@ import bcrypt from 'bcrypt';
 const { createApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { pool } = await import('../src/db/pool.js');
+const { closeRedis } = await import('../src/lib/redis.js');
 const { assertOwnsSeller } = await import('../src/modules/auth/ownership.js');
 
 const run = randomUUID().slice(0, 8);
@@ -72,7 +73,7 @@ before(async () => {
 after(async () => {
   server.close();
   await pool.query('DELETE FROM users WHERE email LIKE $1', [`%-${run}@auth.test`]);
-  await pool.end();
+  await Promise.all([pool.end(), closeRedis()]);
 });
 
 describe('register and login', () => {

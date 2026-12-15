@@ -21,6 +21,7 @@ const adminOnly = [
   'refund:approve',
   'user:role:change',
   'audit:read',
+  'cache:read',
 ];
 
 export const PERMISSIONS = Object.freeze({

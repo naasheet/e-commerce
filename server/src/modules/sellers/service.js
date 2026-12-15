@@ -1,4 +1,5 @@
-import { pool, withTransaction } from '../../db/pool.js';
+import { afterCommit, pool, withTransaction } from '../../db/pool.js';
+import { getOrSet, invalidateTags } from '../../lib/cache.js';
 import { AppError } from '../../utils/AppError.js';
 import { paginate } from '../../utils/pagination.js';
 import { insertWithUniqueSlug } from '../../utils/slug.js';
@@ -50,6 +51,12 @@ function decide(sellerId, allowedStatuses, work) {
   });
 }
 
+/** Approving or suspending shows or hides the whole store, so its cached pages go. */
+async function forgetStore(client, sellerId) {
+  const slugs = await repo.productSlugs(client, sellerId);
+  afterCommit(() => invalidateTags('listing', ...slugs.map((slug) => `product:${slug}`)));
+}
+
 const auditSeller = (client, { actor, action, seller, after, req }) =>
   logAudit(client, { actor, action, entityType: 'seller', entityId: seller.id, before: seller, after, req });
 
@@ -64,6 +71,7 @@ export const approve = ({ actor, sellerId, req }) =>
     await repo.updateStatus(client, seller.id, 'approved');
     const updated = { ...seller, status: 'approved' };
     await auditSeller(client, { actor, action: 'seller.approve', seller, after: updated, req });
+    await forgetStore(client, seller.id);
 
     if (owner.role !== 'seller') {
       await userRepo.updateRole(client, owner.id, 'seller');
@@ -96,11 +104,17 @@ export const suspend = ({ actor, sellerId, req }) =>
     await repo.updateStatus(client, seller.id, 'suspended');
     const updated = { ...seller, status: 'suspended' };
     await auditSeller(client, { actor, action: 'seller.suspend', seller, after: updated, req });
+    await forgetStore(client, seller.id);
     return updated;
   });
 
+const STORE_TTL_SEC = 60;
+
+/** Its product count changes with the listing, so it shares the listing tag. */
 export async function getStore(slug) {
-  const store = await repo.findStoreBySlug(pool, slug);
+  const store = await getOrSet(`store:${slug}`, STORE_TTL_SEC, async () => (await repo.findStoreBySlug(pool, slug)) ?? null, {
+    tags: ['listing'],
+  });
   if (!store) throw new AppError(404, 'STORE_NOT_FOUND', 'Store not found');
   return store;
 }

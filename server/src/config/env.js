@@ -18,6 +18,8 @@ const schema = z
     CLIENT_URL: z.url().transform((value) => new URL(value).origin),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6379'),
+    // Lets several databases share one Redis without seeing each other's cache (tests use it).
+    CACHE_NAMESPACE: z.string().regex(/^[\w-]*$/).default(''),
     JWT_ACCESS_SECRET: secret,
     JWT_REFRESH_SECRET: secret,
     RAZORPAY_KEY_ID: required,

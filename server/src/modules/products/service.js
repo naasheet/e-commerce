@@ -1,4 +1,5 @@
-import { pool, withTransaction } from '../../db/pool.js';
+import { afterCommit, pool, withTransaction } from '../../db/pool.js';
+import { invalidateTags } from '../../lib/cache.js';
 import { stockChanged } from '../../sockets/emitter.js';
 import { AppError } from '../../utils/AppError.js';
 import { paginate } from '../../utils/pagination.js';
@@ -35,6 +36,9 @@ async function lockOwnProduct(client, productId, user) {
   assertOwnsSeller(product, user);
   return product;
 }
+
+/** Storefront caches that show this product; dropped once the change is committed. */
+const forget = (product) => afterCommit(() => invalidateTags('listing', `product:${product.slug}`));
 
 const audit = (client, { actor, action, before, after, req }) =>
   logAudit(client, { actor, action, entityType: 'product', entityId: after.id, before, after, req });
@@ -80,6 +84,7 @@ export const create = ({ user, input, req }) =>
       repo.insert(client, { ...input, slug, sellerId: user.sellerId }),
     );
     await audit(client, { actor: user, action: 'product.create', after: product, req });
+    forget(product);
     return toProduct(product);
   });
 
@@ -89,6 +94,7 @@ export const update = ({ user, productId, changes, req }) =>
     const before = await lockOwnProduct(client, productId, user);
     const after = await repo.update(client, productId, changes);
     await audit(client, { actor: user, action: 'product.update', before, after, req });
+    forget(after);
     return toProduct(after);
   });
 
@@ -98,6 +104,7 @@ export const archive = ({ user, productId, req }) =>
     if (before.status === 'archived') return toProduct(before);
     const after = await repo.update(client, productId, { status: 'archived' });
     await audit(client, { actor: user, action: 'product.archive', before, after, req });
+    forget(after);
     return toProduct(after);
   });
 
@@ -115,6 +122,8 @@ export const adjustStock = ({ user, productId, delta, reason, req }) =>
     }
     const after = await repo.setStockOnHand(client, productId, stockOnHand);
     stockChanged([productId]);
+    // The page itself holds no stock, but listings filter and order by it.
+    afterCommit(() => invalidateTags('listing'));
     await audit(client, {
       actor: user,
       action: 'product.stock_adjust',

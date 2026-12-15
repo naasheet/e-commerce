@@ -10,6 +10,7 @@ process.env.RESERVATION_TTL_SECONDS = '5';
 const { createApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { pool } = await import('../src/db/pool.js');
+const { closeRedis } = await import('../src/lib/redis.js');
 const { startReservationExpiry } = await import('../src/jobs/reservationExpiry.js');
 const inventory = await import('../src/modules/inventory/service.js');
 
@@ -118,7 +119,7 @@ after(async () => {
   await pool.query('DELETE FROM sellers WHERE id = $1 OR slug = $2', [sellerId, `rival-${run}`]);
   await pool.query('DELETE FROM categories WHERE id = $1', [categoryId]);
   await pool.query('DELETE FROM users WHERE email LIKE $1', [`%-${run}@reserve.test`]);
-  await pool.end();
+  await Promise.all([pool.end(), closeRedis()]);
 });
 
 describe('no overselling under load', () => {

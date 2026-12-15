@@ -3,7 +3,7 @@
 
 export async function lockProducts(db, ids) {
   const { rows } = await db.query(
-    `SELECT p.id, p.title, p.price_paise, p.stock_on_hand, p.stock_reserved,
+    `SELECT p.id, p.title, p.slug, p.price_paise, p.stock_on_hand, p.stock_reserved,
             (p.status = 'active' AND s.status = 'approved') AS sellable
        FROM products p JOIN sellers s ON s.id = p.seller_id
       WHERE p.id = ANY($1::uuid[])

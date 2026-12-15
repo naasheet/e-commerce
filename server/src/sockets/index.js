@@ -8,7 +8,7 @@ import { authenticate } from '../modules/auth/service.js';
 import { setSocketServer } from './emitter.js';
 import { createPresence } from './presence.js';
 import { STAFF_ROOM, productRoom, userRoom } from './rooms.js';
-import { readStock } from './stockUpdates.js';
+import { readStock } from '../modules/stock/repo.js';
 import { tokenBucket } from './tokenBucket.js';
 
 export const ANON_COOKIE = 'anon_id';

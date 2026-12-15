@@ -7,9 +7,7 @@ const VISIBLE = `
   FROM products p
   JOIN sellers s ON s.id = p.seller_id AND s.status = 'approved'
   LEFT JOIN LATERAL (
-    SELECT f.id, f.sale_price_paise, f.sale_qty - f.sold_qty - f.reserved_qty AS remaining, f.per_user_limit,
-           f.sale_qty,
-           f.ends_at
+    SELECT f.id, f.sale_price_paise, f.per_user_limit, f.sale_qty, f.ends_at
       FROM flash_sales f
      WHERE f.product_id = p.id AND f.status = 'approved'
        AND f.starts_at <= now() AND f.ends_at > now() AND f.sold_qty < f.sale_qty
@@ -20,15 +18,15 @@ const VISIBLE = `
 // What the customer would pay right now; used for price filters and sorting.
 const EFFECTIVE_PRICE = 'COALESCE(fs.sale_price_paise, p.price_paise)';
 
+// No stock and no countdowns: cards are cached. Stock comes from GET /api/stock and the
+// socket, and the service works out seconds left when it answers.
 const CARD = `
   p.id, p.title, p.slug, p.images ->> 0 AS image,
   p.price_paise AS "pricePaise", p.mrp_paise AS "mrpPaise",
-  p.stock_on_hand - p.stock_reserved AS available,
   s.store_name AS "storeName", s.slug AS "storeSlug",
   CASE WHEN fs.id IS NOT NULL THEN json_build_object(
-    'id', fs.id, 'salePricePaise', fs.sale_price_paise, 'remaining', fs.remaining, 'saleQty', fs.sale_qty,
-    'perUserLimit', fs.per_user_limit, 'endsAt', fs.ends_at,
-    'secondsRemaining', ceil(extract(epoch FROM fs.ends_at - now()))::int) END AS "flashSale"`;
+    'id', fs.id, 'salePricePaise', fs.sale_price_paise, 'saleQty', fs.sale_qty,
+    'perUserLimit', fs.per_user_limit, 'endsAt', fs.ends_at) END AS "flashSale"`;
 
 const ORDER_BY = {
   price_asc: `${EFFECTIVE_PRICE} ASC`,
@@ -119,8 +117,7 @@ export async function upcomingFlashSales(db, limit) {
   const { rows } = await db.query(
     `SELECT p.id, p.title, p.slug, p.images ->> 0 AS image,
             p.price_paise AS "pricePaise", p.mrp_paise AS "mrpPaise", s.store_name AS "storeName",
-            s.slug AS "storeSlug", f.sale_price_paise AS "salePricePaise", f.starts_at AS "startsAt",
-            ceil(extract(epoch FROM f.starts_at - now()))::int AS "secondsUntilStart"
+            s.slug AS "storeSlug", f.sale_price_paise AS "salePricePaise", f.starts_at AS "startsAt"
        FROM flash_sales f
        JOIN products p ON p.id = f.product_id AND p.status = 'active'
        JOIN sellers s ON s.id = p.seller_id AND s.status = 'approved'

@@ -6,6 +6,8 @@ const options = {
   lazyConnect: true,
   // Redis is a cache here: a command fails fast instead of waiting for a reconnect.
   commandTimeout: 1000,
+  // An unreachable host fails the first use in 2 s, not the default 10.
+  connectTimeout: 2000,
   maxRetriesPerRequest: 1,
 };
 

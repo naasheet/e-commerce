@@ -2,6 +2,8 @@
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { env } from '../../config/env.js';
+import { clearCache } from '../../lib/cache.js';
+import { closeRedis } from '../../lib/redis.js';
 import { slugify } from '../../utils/slug.js';
 import { describeDbError } from '../describeDbError.js';
 import { pool, withTransaction } from '../pool.js';
@@ -218,6 +220,12 @@ async function main() {
     return { users: users.length, sellers: sellers.length, products: inserted.length, sales };
   });
 
+  // Cached pages describe the old rows; a stale cache must not outlive a reseed.
+  try {
+    await clearCache();
+  } catch (error) {
+    console.warn(`Could not clear the Redis cache (${error.message}); cached pages expire within 10 minutes.`);
+  }
   console.log(`Seeded ${summary.users} users, ${summary.sellers} sellers, ${summary.products} products.`);
   console.log(`Flash sale live now: ${summary.sales[0]}\nFlash sale in 1 hour: ${summary.sales[1]}`);
   console.log('\nTest accounts (local development only):');
@@ -230,5 +238,5 @@ try {
   console.error(`Seed failed: ${describeDbError(error)}`);
   process.exitCode = 1;
 } finally {
-  await pool.end();
+  await Promise.all([pool.end(), closeRedis()]);
 }

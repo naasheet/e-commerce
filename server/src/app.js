@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { requestId } from './middleware/requestId.js';
+import { requestLog } from './middleware/requestLog.js';
 import { createAuthRoutes } from './modules/auth/routes.js';
 import { cartRoutes } from './modules/cart/routes.js';
 import { categoryRoutes } from './modules/categories/routes.js';
@@ -15,6 +16,8 @@ import { orderRoutes } from './modules/orders/routes.js';
 import { paymentRoutes, webhookRoute } from './modules/payments/routes.js';
 import { adminRefundRoutes, refundRoutes } from './modules/refunds/routes.js';
 import { catalogRoutes } from './modules/products/routes.js';
+import { stockRoutes } from './modules/stock/routes.js';
+import { adminCacheRoutes } from './modules/cache/routes.js';
 import { sellerDashboardRoutes } from './modules/sellers/dashboardRoutes.js';
 import { adminSellerRoutes, sellerApplicationRoutes, storeRoutes } from './modules/sellers/routes.js';
 import { adminUserRoutes } from './modules/users/routes.js';
@@ -25,6 +28,7 @@ export function createApp({ authRateLimit } = {}) {
   app.set('trust proxy', env.TRUST_PROXY);
 
   app.use(requestId);
+  app.use(requestLog);
   app.use(helmet());
   app.use(cors({ origin: env.CLIENT_URL, credentials: true, exposedHeaders: ['x-request-id'] }));
   app.use(cookieParser());
@@ -34,6 +38,7 @@ export function createApp({ authRateLimit } = {}) {
 
   app.use('/api/health', healthRoutes);
   app.use('/api/ready', readyRoutes);
+  app.use('/api/stock', stockRoutes);
   app.use('/api/auth', createAuthRoutes({ rateLimitMax: authRateLimit }));
   app.use('/api/admin/users', adminUserRoutes);
   app.use('/api/admin/sellers', adminSellerRoutes);
@@ -50,6 +55,7 @@ export function createApp({ authRateLimit } = {}) {
   app.use('/api/payments', paymentRoutes);
   app.use('/api/refunds', refundRoutes);
   app.use('/api/admin/refunds', adminRefundRoutes);
+  app.use('/api/admin/cache-stats', adminCacheRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

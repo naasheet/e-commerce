@@ -9,6 +9,7 @@ const { env } = await import('../src/config/env.js');
 const { createApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { pool, withTransaction } = await import('../src/db/pool.js');
+const { closeRedis } = await import('../src/lib/redis.js');
 const { createSocketServer } = await import('../src/sockets/index.js');
 const { emitAfterCommit } = await import('../src/sockets/emitter.js');
 const { expireReservations } = await import('../src/jobs/reservationExpiry.js');
@@ -109,7 +110,7 @@ after(async () => {
   await pool.query('DELETE FROM sellers WHERE id = $1', [sellerId]);
   await pool.query('DELETE FROM categories WHERE id = $1', [categoryId]);
   await pool.query('DELETE FROM users WHERE email LIKE $1', [`%-${run}@ws.test`]);
-  await pool.end();
+  await Promise.all([pool.end(), closeRedis()]);
 });
 
 describe('handshake', () => {

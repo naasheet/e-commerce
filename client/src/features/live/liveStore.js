@@ -1,5 +1,6 @@
 // One socket for the whole app, what the page wants to watch, and what the server last said.
 import { io } from 'socket.io-client';
+import { apiFetch } from '../../api/client.js';
 
 const MAX_WATCHED = 60;
 
@@ -75,7 +76,34 @@ function hold(map, ids, forget) {
   };
 }
 
-export const watch = (ids) => hold(watchers, ids, stock);
+const fetchQueue = new Set();
+let fetchTimer = null;
+
+async function fetchStock() {
+  fetchTimer = null;
+  const ids = [...fetchQueue];
+  fetchQueue.clear();
+  for (let i = 0; i < ids.length; i += MAX_WATCHED) {
+    try {
+      const { stock: rows } = await apiFetch(`/stock?ids=${ids.slice(i, i + MAX_WATCHED).join(',')}`);
+      for (const row of rows) if (watchers.has(row.productId)) stock.set(row.productId, row);
+      changed();
+    } catch {
+      // The socket sends current values too, once it is connected.
+    }
+  }
+}
+
+/** Reads stock over HTTP (product pages are cached without it), batching nearby calls. */
+export function refreshStock(ids) {
+  for (const id of ids) fetchQueue.add(id);
+  fetchTimer ??= setTimeout(fetchStock, 50);
+}
+
+export const watch = (ids) => {
+  refreshStock(ids.filter((id) => !stock.has(id)));
+  return hold(watchers, ids, stock);
+};
 export const view = (id) => hold(viewers, [id], viewerCounts);
 
 socket.on('connect', () => {
@@ -96,7 +124,7 @@ socket.on('viewers:update', ({ productId, count }) => {
   changed();
 });
 
-/** A product from the API, brought up to date with the latest broadcast. */
+/** A cached product from the API plus its live stock; available is undefined until that arrives. */
 export function mergeLive(product, update) {
   if (!update) return product;
   const sale = product.flashSale;

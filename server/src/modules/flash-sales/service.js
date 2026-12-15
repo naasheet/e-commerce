@@ -1,4 +1,5 @@
-import { pool, withTransaction } from '../../db/pool.js';
+import { afterCommit, pool, withTransaction } from '../../db/pool.js';
+import { invalidateTags } from '../../lib/cache.js';
 import { AppError } from '../../utils/AppError.js';
 import { logAudit } from '../audit/service.js';
 import { assertOwnsSeller } from '../auth/ownership.js';
@@ -54,6 +55,8 @@ function decide({ actor, saleId, status, action, req, check }) {
     await repo.setStatus(client, saleId, status);
     const updated = { ...sale, status };
     await audit(client, { actor, action, sale: updated, before: sale, req });
+    // An approved sale changes the product's price and the sale rows; a rejected one changes nothing shown.
+    if (status === 'approved') afterCommit(() => invalidateTags('listing', `product:${product.slug}`));
     return updated;
   });
 }

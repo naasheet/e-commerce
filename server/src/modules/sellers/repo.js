@@ -25,6 +25,12 @@ export async function insert(db, { userId, storeName, slug, gstin, phone }) {
   return rows[0];
 }
 
+/** Slugs of the seller's products, whose cached pages change with the seller's status. */
+export async function productSlugs(db, sellerId) {
+  const { rows } = await db.query('SELECT slug FROM products WHERE seller_id = $1', [sellerId]);
+  return rows.map((r) => r.slug);
+}
+
 export const updateStatus = (db, id, status) => db.query('UPDATE sellers SET status = $2 WHERE id = $1', [id, status]);
 
 export const remove = (db, id) => db.query('DELETE FROM sellers WHERE id = $1', [id]);

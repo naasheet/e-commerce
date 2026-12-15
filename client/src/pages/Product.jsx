@@ -5,7 +5,7 @@ import AddToCart from '../features/cart/AddToCart.jsx';
 import Highlight from '../features/live/Highlight.jsx';
 import SaleBar from '../features/live/SaleBar.jsx';
 import liveStyles from '../features/live/live.module.css';
-import { mergeLive } from '../features/live/liveStore.js';
+import { mergeLive, refreshStock } from '../features/live/liveStore.js';
 import FlashCountdown from '../features/products/FlashCountdown.jsx';
 import Price from '../features/products/Price.jsx';
 import ProductGrid from '../features/products/ProductGrid.jsx';
@@ -62,7 +62,7 @@ export default function Product() {
               Limit {product.flashSale.perUserLimit} per customer
             </p>
           )}
-          {product.flashSale && (
+          {product.flashSale?.remaining !== undefined && (
             <Highlight as="div" value={product.flashSale.remaining}>
               <SaleBar sale={product.flashSale} />
             </Highlight>
@@ -81,8 +81,8 @@ export default function Product() {
           <p>
             Sold by <Link to={`/stores/${product.storeSlug}`}>{product.storeName}</Link>
           </p>
-          {/* Adding to the cart changes what is available, so the page reloads its data. */}
-          <AddToCart key={product.id} product={product} onAdded={result.reload} />
+          {/* Adding to the cart changes what is available; the socket says so too, this is just sooner. */}
+          <AddToCart key={product.id} product={product} onAdded={() => refreshStock([product.id])} />
           <p className={styles.description}>{product.description}</p>
         </div>
       </div>
